@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { runScan } from '../scripts/pm-scan.mjs';
-import { setPoNotified } from '../scripts/lib/registry-doc.mjs';
+import { setFixedSession, setPoNotified } from '../scripts/lib/registry-doc.mjs';
 import { issue, makeWorld, pr, REG } from './helpers.mjs';
 
 const NOW = new Date('2026-12-02T14:00:00Z'); // 21:00 VN 02/12
@@ -17,7 +17,7 @@ describe('pm-scan: ca yên', () => {
     expect(w.calls.some((c) => /pulls\/\d+|check-runs|commits\//.test(c))).toBe(false);
   });
   it('kết quả chỉ gồm các trường pm-tick dùng', async () => {
-    expect(Object.keys(await world().run()).sort()).toEqual(['archive', 'assign_work', 'needs_po', 'needs_session', 'ok', 'po_clear', 'scanned_at', 'sprint_review_due']);
+    expect(Object.keys(await world().run()).sort()).toEqual(['archive', 'assign_work', 'fixed_archive', 'needs_po', 'needs_session', 'ok', 'po_clear', 'scanned_at', 'sprint_review_due']);
   });
 });
 
@@ -94,5 +94,17 @@ describe('pm-scan: lỗi → ném lỗi rõ ràng, không im lặng', () => {
   });
   it('SPRINTS.md không có bảng sprint', async () => {
     await expect(world({ sprints: '# gì đó' }).run()).rejects.toThrow(/bảng sprint/);
+  });
+});
+
+describe('pm-scan: phiên PM chat cũ chờ archive', () => {
+  it('đưa danh sách từ sổ #47 ra fixed_archive; không bao giờ có phiên cố định hiện tại', async () => {
+    const registry = setFixedSession(setFixedSession(REG, 'pm-chat', 'session_B'), 'pm-chat', 'session_C');
+    const r = await world({ registry }).run();
+    expect(r.fixed_archive).toEqual([
+      { role: 'pm-chat', session: 'session_01FAKE000000000006' },
+      { role: 'pm-chat', session: 'session_B' },
+    ]);
+    expect((await world().run()).fixed_archive).toEqual([]);
   });
 });

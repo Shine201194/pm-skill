@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  addSession, archiveSession, parseRegistry, setFixedSession, setPoNotified, updateSession,
+  addSession, archiveSession, clearPendingArchive, parseRegistry, setFixedSession, setPoNotified, updateSession,
 } from '../scripts/lib/registry-doc.mjs';
 
 const BODY = readFileSync(new URL('./fixtures/registry-47.md', import.meta.url), 'utf8').replace(/\n$/, '');
@@ -121,5 +121,40 @@ describe('mục "Đã báo PO" (needs-po)', () => {
   it('mutation khác vẫn giữ mục này', () => {
     const b = setPoNotified(BODY, { set: [{ number: 44, at: '2026-12-02T19:00:00+07:00' }] });
     expect(parseRegistry(archiveSession(b, 59, { pr: 'x', at: 'y' })).poNotified).toHaveLength(1);
+  });
+});
+
+describe('phiên PM chat cũ chờ archive (PM trực archive thay, vì phiên con không được archive phiên cha)', () => {
+  it('sổ chưa có dòng chờ archive: danh sách rỗng', () => {
+    expect(parseRegistry(BODY).fixed.pendingArchive).toEqual([]);
+  });
+  it('set-fixed pm-chat ghi phiên cũ vào danh sách chờ archive', () => {
+    const out = setFixedSession(BODY, 'pm-chat', 'session_NEWCHAT');
+    const r = parseRegistry(out);
+    expect(r.fixed.pmChat.session).toBe('session_NEWCHAT');
+    expect(r.fixed.pendingArchive).toEqual(['session_01FAKE000000000006']);
+  });
+  it('thay hai lần: cộng dồn, không trùng; đặt lại phiên đang chờ thì bỏ nó khỏi danh sách', () => {
+    let b = setFixedSession(BODY, 'pm-chat', 'session_B');
+    b = setFixedSession(b, 'pm-chat', 'session_C');
+    expect(parseRegistry(b).fixed.pendingArchive).toEqual(['session_01FAKE000000000006', 'session_B']);
+    b = setFixedSession(b, 'pm-chat', 'session_B');
+    expect(parseRegistry(b).fixed.pendingArchive).toEqual(['session_01FAKE000000000006', 'session_C']);
+  });
+  it('set-fixed cùng phiên hiện tại: không ghi gì vào danh sách', () => {
+    expect(parseRegistry(setFixedSession(BODY, 'pm-chat', 'session_01FAKE000000000006')).fixed.pendingArchive).toEqual([]);
+  });
+  it('set-fixed pm-truc không đụng danh sách (PM trực mới không archive phiên cha của nó)', () => {
+    expect(parseRegistry(setFixedSession(BODY, 'pm-truc', 'session_NEWTRUC')).fixed.pendingArchive).toEqual([]);
+  });
+  it('clearPendingArchive xóa đúng phiên; hết thì bỏ hẳn dòng; phiên không có thì giữ nguyên body', () => {
+    let b = setFixedSession(setFixedSession(BODY, 'pm-chat', 'session_B'), 'pm-chat', 'session_C');
+    b = clearPendingArchive(b, 'session_01FAKE000000000006');
+    expect(parseRegistry(b).fixed.pendingArchive).toEqual(['session_B']);
+    b = clearPendingArchive(b, 'session_B');
+    expect(parseRegistry(b).fixed.pendingArchive).toEqual([]);
+    expect(b).not.toMatch(/Chờ archive/);
+    expect(clearPendingArchive(BODY, 'session_X')).toBe(BODY);
+    expect(() => clearPendingArchive(BODY, 'abc')).toThrow(/ID phiên/);
   });
 });

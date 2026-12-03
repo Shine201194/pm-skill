@@ -231,3 +231,18 @@ describe('runTick: nhắc hạn mỗi giờ, tổng kết một lần mỗi ngà
     expect(w.names()).not.toContain('markDaily');
   });
 });
+
+describe('runTick: archive phiên PM chat cũ', () => {
+  it('mỗi phiên trong scan.fixed_archive thành một mục archive có confirm archived-fixed', async () => {
+    const w = world({ scan: emptyScan({ fixed_archive: [{ role: 'pm-chat', session: 'session_01FAKEOLD' }] }) });
+    const out = await runTick({ now: AT_45, deps: w.deps });
+    expect(out.archive).toContainEqual({
+      type: 'fixed', role: 'pm-chat', session: 'session_01FAKEOLD',
+      confirm: 'node scripts/pm-registry.mjs archived-fixed --session session_01FAKEOLD',
+    });
+  });
+  it('scan cũ không có fixed_archive: không lỗi', async () => {
+    const out = await runTick({ now: AT_45, deps: world().deps });
+    expect(out.archive).toEqual([]);
+  });
+});
