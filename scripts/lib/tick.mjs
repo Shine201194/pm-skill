@@ -53,6 +53,7 @@ export async function runTick({ now = new Date(), deps }) {
     const r = await guard(`merge PR #${a.pr}`, () => deps.merge(a.pr));
     if (r?.merged) merged.push(a.pr);
     if (r?.merged && r.ruleChange) poLines.push(`Luật đã đổi: PR #${a.pr} ${r.ruleChange.title} (Opus duyệt) — xem #${RULE_REPORT_ISSUE}`);
+    if (r?.merged && r.reportError) poLines.push(`Lỗi hệ thống: không đăng được PR #${a.pr} lên #${RULE_REPORT_ISSUE} (${r.reportError}) — PM chat đăng tay`);
   }
 
   // 5. Phiên cần mở. Dấu "đã mở" do PM trực đăng SAU khi create_session thành công (lệnh `confirm`, thay <SESSION_ID>);

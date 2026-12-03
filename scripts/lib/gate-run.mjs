@@ -71,12 +71,14 @@ export async function runMerge({ client, number, now = new Date() }) {
       closed.push(n);
     } catch { /* Issue đã đóng hoặc không tồn tại: bỏ qua */ }
   }
-  await client.post(`${R}/issues/${number}/comments`, `Cổng merge (phiên PM trực, D-030): ${decision.reason}. Đã squash merge.${closed.length ? ` Đã đóng ${closed.map((n) => `#${n}`).join(', ')}.` : ''}\n\n— PM (Claude)`);
+  // Đã merge: lỗi khi đăng bình luận/Report không được làm mất kết quả merge (Opus review pm-skill #3).
+  await client.post(`${R}/issues/${number}/comments`, `Cổng merge (phiên PM trực, D-030): ${decision.reason}. Đã squash merge.${closed.length ? ` Đã đóng ${closed.map((n) => `#${n}`).join(', ')}.` : ''}\n\n— PM (Claude)`).catch(() => {});
   if (!decision.ruleChange) return { ok: true, merged: true, pr: number, reason: decision.reason, closed };
   // D-034: đổi luật không cần PO chốt trước, nên mọi lần đổi phải hiện ra trên Rule Change Report.
   const ruleFiles = pr.files.filter((f) => RULE_PATHS.test(f));
   const opus = parseMarkers(pr.comments).verdicts.filter((v) => v.sha === pr.headSha && v.reviewer === 'opus' && v.result === 'PASS').at(-1);
   const at = opus ? new Date(opus.at).toISOString().replace('T', ' ').slice(0, 16) + ' UTC' : 'không rõ';
+  let reportError;
   await client.post(`${R}/issues/${RULE_REPORT_ISSUE}/comments`, [
     `**Luật đã đổi: PR #${number}** — ${pr.title}`,
     `- File luật: ${ruleFiles.map((f) => `\`${f}\``).join(', ')}`,
@@ -84,8 +86,8 @@ export async function runMerge({ client, number, now = new Date() }) {
     `- Xem thay đổi: https://github.com/${REPO}/pull/${number}/files`,
     `- Không đồng ý: nhắn PM chat "hoàn tác PR #${number}" (PM mở PR revert).`,
     '', '— PM (Claude)',
-  ].join('\n'));
-  return { ok: true, merged: true, pr: number, reason: decision.reason, closed, ruleChange: { title: pr.title, files: ruleFiles } };
+  ].join('\n')).catch((e) => { reportError = e?.message ?? String(e); });
+  return { ok: true, merged: true, pr: number, reason: decision.reason, closed, ruleChange: { title: pr.title, files: ruleFiles }, ...(reportError ? { reportError } : {}) };
 }
 
 const NUDGES = {

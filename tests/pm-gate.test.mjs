@@ -144,7 +144,7 @@ describe('file đổi tên: cổng phải tính cả tên cũ (Opus review #79, 
       expect(prs[0].files).toEqual(expect.arrayContaining([from, to]));
       const r = await runGate({ client: w.client, now: NOW });
       expect(r.actions.map((a) => a.action)).not.toContain('merge'); // test/notify/review, hoặc wait
-      if (from === 'docs/PROCESS.md') expect(r.actions[0]).toMatchObject({ action: 'review', reviewer: 'opus' }); // đổi luật cần Opus + PO
+      if (from === 'docs/PROCESS.md') expect(r.actions[0]).toMatchObject({ action: 'review', reviewer: 'opus' }); // đổi luật chỉ cần Opus (D-034)
     });
   }
   it('đổi tên khỏi PROCESS.md vẫn bị coi là đổi luật: cần Opus (Sonnet không đủ), merge kèm ruleChange', async () => {
@@ -163,7 +163,7 @@ describe('file đổi tên: cổng phải tính cả tên cũ (Opus review #79, 
   });
 });
 
-describe('D-030: effort, takeover, dấu giao việc, PO chốt bằng nhãn', () => {
+describe('D-030: effort, takeover, dấu giao việc, đổi luật (D-034)', () => {
   it('runGate: review kèm effort theo cỡ PR và head', async () => {
     const small = { number: 70, author: 'luthecat0202', headRef: 'l/70-x', headSha: 'h70', files: ['src/game/a.ts'], stats: { additions: 10, deletions: 5 }, comments: [passTest('h70')] };
     const big = { number: 71, author: 'Shine201194', headRef: 'claude/71-x', headSha: 'h71', files: ['scripts/a.mjs'], stats: { additions: 80, deletions: 40 }, comments: [passTest('h71')] };
@@ -190,6 +190,15 @@ describe('D-030: effort, takeover, dấu giao việc, PO chốt bằng nhãn', (
     expect(rep[2]).toMatch(/Opus ĐẠT lúc/);
     expect(rep[2]).toMatch(/hoàn tác/i);
     expect(rep[2]).not.toMatch(/docs\/notes\.md/);
+  });
+  it('runMerge PR đổi luật: đăng Report lỗi → vẫn merged:true, có reportError', async () => {
+    const opus = botC('<!-- pm-reviewer: opus -->\n<!-- pm-verdict: PASS sha=h72 -->', 1);
+    const w = fake({ prs: [{ number: 72, title: 'docs(luật): đổi X', author: 'Shine201194', headRef: 'claude/72-x', headSha: 'h72', files: ['AGENTS.md'], comments: [opus] }] });
+    const post = w.client.post;
+    w.client.post = async (path, b) => { if (path.endsWith('/issues/104/comments') || path.endsWith('/issues/72/comments')) throw new Error('HTTP 502'); return post(path, b); };
+    const r = await runMerge({ client: w.client, number: 72, now: NOW });
+    expect(r).toMatchObject({ merged: true, ruleChange: { title: 'docs(luật): đổi X', files: ['AGENTS.md'] }, reportError: 'HTTP 502' });
+    expect(w.writes.some((x) => x[0] === 'PUT')).toBe(true);
   });
   it('runMerge PR thường: không đăng Report', async () => {
     const w = fake({ prs: [{ number: 31, author: 'Shine201194', headRef: 'claude/31-x', headSha: 'h31', files: ['docs/notes.md'], comments: [] }] });
