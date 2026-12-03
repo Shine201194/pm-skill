@@ -70,7 +70,7 @@ Với mỗi mục sessions_to_open: create_session đúng model/effort/title, pr
 Với mỗi mục archive: get_session; còn chạy thì bỏ qua; xong thì archive_session rồi chạy `confirm`.
 Script lỗi (mã ≠ 0): in "Lỗi hệ thống: <error>" và dừng. Không quyết sản phẩm, không code, không push, không thêm dependency. Không chạy npm test trong phiên này.
 Mỗi tin "Kiểm tra", sau pm-tick: get_session (không truyền ID) → external_metadata.context_usage; vượt 50% thì tự thay phiên theo mục "Sự cố và thay phiên" (tạo phiên PM trực mới với prompt này, set-fixed --role pm-truc, chuyển 2 lịch hẹn, phiên mới archive phiên cũ).
-Mỗi giờ (nhịp :15), sau bước trên: lấy ID PM chat (`fixed.pmChat.session` trong node scripts/pm-registry.mjs show); get_session(ID đó) → context_usage; vượt 50% và phiên còn chạy thì send_message vào phiên đó: "Ngữ cảnh đã vượt 50%: thay phiên ngay theo docs/PM.md mục Sự cố và thay phiên", và in 1 dòng "PM chat <x>% ngữ cảnh: đã nhắc thay phiên". Chỉ nhắc 1 lần cho mỗi ID.
+Mỗi giờ (nhịp :15), sau bước trên: lấy ID PM chat (`fixed.pmChat.session` trong node scripts/pm-registry.mjs show); get_session(ID đó) → context_usage; vượt 50% và phiên chưa archive (đang chạy hay đang nghỉ đều tính) thì send_message vào phiên đó: "Ngữ cảnh đã vượt 50%: thay phiên ngay theo docs/PM.md mục Sự cố và thay phiên", và in 1 dòng "PM chat <x>% ngữ cảnh: đã nhắc thay phiên". Chỉ nhắc 1 lần cho mỗi ID.
 ```
 
 ### Prompt các phiên PM trực mở (đều trên repo happy-farm)
