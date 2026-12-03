@@ -41,7 +41,7 @@ Phiên cố định ghi ở đầu #47 (`node scripts/pm-registry.mjs show`).
 **Chọn người duyệt** (D-032, PO 03/12; hàm thuần `decideGate`, có test):
 - **PR dev (Lucat, Lycat): Sonnet duyệt**; phần khó hoặc quan trọng → **Opus**: PR đụng `src/core/**`, `scripts/**`, `package*.json`, file luật, hoặc file ngoài `src/game/**`, `tests/**`, `public/**`, `docs/**`; Sonnet CẦN SỬA lần 3; Sonnet ghi `<!-- pm-needs-opus -->`; PR bị PM nhận lại.
 - **PR của PM (tài khoản `Shine201194`, nhánh `claude/*`; Sonnet hay Opus viết): Opus review và tự duyệt.**
-- Mỗi PR mỗi nhịp tối đa 1 lượt review, chỉ trên head mới nhất; PR nhỏ (< 100 dòng, không tính test/asset): Opus `low`, Sonnet `medium`; PR lớn: `high`.
+- Mỗi PR mỗi nhịp tối đa 1 lượt review, chỉ trên head mới nhất; effort: **Opus luôn `low`** (PO 03/12, tiết kiệm hạn mức); Sonnet: PR nhỏ (< 100 dòng, không tính test/asset) `medium`, PR lớn hoặc chấm hình ảnh `high`.
 
 Dấu `pm-test`, `pm-verdict`, `pm-reviewer`, `pm-security`, `pm-needs-opus`, `pm-ask-po` chỉ tin khi do `Shine201194` viết, trên dòng riêng trong khối dấu cuối bình luận. **Phát hiện bảo mật không bao giờ tự bỏ qua**: người duyệt thêm `<!-- pm-security sha=<head> -->`, cổng dừng duyệt/merge PR đó và PM trực in "Cần anh quyết" tới khi PO trả lời `/review`.
 

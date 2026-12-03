@@ -43,7 +43,7 @@ export async function runGate({ client, now = new Date() }) {
   const decided = prs.map((p) => ({ p, d: decideGate(p, { mainSha, now }) }));
   decided.sort((a, b) => new Date(a.p.createdAt) - new Date(b.p.createdAt) || a.p.number - b.p.number);
   const actions = decided.filter((x) => x.d.action !== 'wait').map(({ p, d }) => ({
-    pr: p.number, title: p.title, author: p.author, action: d.action, reason: d.reason, head: p.headSha, ...(d.reviewer ? { reviewer: d.reviewer, effort: d.visual ? 'high' : reviewEffort(p.fileStats, d.reviewer) } : {}), ...(d.kind ? { kind: d.kind } : {}), ...(d.visual ? { visual: true } : {}),
+    pr: p.number, title: p.title, author: p.author, action: d.action, reason: d.reason, head: p.headSha, ...(d.reviewer ? { reviewer: d.reviewer, effort: reviewEffort(p.fileStats, d.reviewer, d.visual) } : {}), ...(d.kind ? { kind: d.kind } : {}), ...(d.visual ? { visual: true } : {}),
   }));
   const waiting = decided.filter((x) => x.d.action === 'wait').map(({ p, d }) => ({ pr: p.number, reason: d.reason }));
   return { ok: true, main: mainSha, actions, waiting };
