@@ -29,8 +29,8 @@ describe('decideGate: nhánh cơ bản', () => {
   it('PR có code, chưa có dấu pm-test → test', () => {
     expect(decideGate(devPr(), ctx())).toMatchObject({ action: 'test' });
   });
-  it('PR chỉ tài liệu/asset không cần test: merge ngay (D-017)', () => {
-    const r = decideGate(devPr({ files: ['docs/a.md', 'public/assets/x.png'] }), ctx());
+  it('PR chỉ tài liệu (không asset hình) không cần test: merge ngay (D-017)', () => {
+    const r = decideGate(devPr({ files: ['docs/a.md', 'docs/ART.md'] }), ctx());
     expect(r).toMatchObject({ action: 'merge' });
     expect(r.reason).toMatch(/tài liệu/);
   });
@@ -296,6 +296,29 @@ describe('decideGate: PR đổi luật chỉ cần Opus ĐẠT (D-034)', () => {
   });
 });
 
+describe('decideGate: cổng chấm hình ảnh (D-035)', () => {
+  it('PR chỉ asset hình (public/assets) không merge ngay: không cần test, cần Opus chấm hình ảnh', () => {
+    expect(decideGate(devPr({ files: ['public/assets/x.png', 'public/assets/ASSETS.md'] }), ctx())).toMatchObject({ action: 'review', reviewer: 'opus', visual: true });
+  });
+  it('PR đổi màn hình game (src/game/scenes|ui|field) → Opus chấm hình ảnh sau khi test xanh', () => {
+    for (const f of ['src/game/scenes/FarmScene.ts', 'src/game/ui/topHud.ts', 'src/game/field/PlotCell.ts']) {
+      expect(decideGate(devPr({ files: [f] }), ctx()).action, f).toBe('test');
+      expect(decideGate(devPr({ files: [f], comments: [testPass()] }), ctx()), f).toMatchObject({ action: 'review', reviewer: 'opus', visual: true });
+    }
+  });
+  it('Sonnet ĐẠT không đủ cho PR hình ảnh (vụ PR #110)', () => {
+    const r = decideGate(devPr({ files: ['src/game/scenes/FarmScene.ts'], comments: [testPass(), verdict('PASS')] }), ctx());
+    expect(r).toMatchObject({ action: 'review', reviewer: 'opus', visual: true });
+  });
+  it('Opus ĐẠT → merge; asset-only không cần pm-test', () => {
+    expect(decideGate(devPr({ files: ['src/game/ui/topHud.ts'], comments: [testPass(), verdict('PASS', { opus: true })] }), ctx()).action).toBe('merge');
+    expect(decideGate(devPr({ files: ['public/assets/x.png'], comments: [verdict('PASS', { opus: true })] }), ctx()).action).toBe('merge');
+  });
+  it('PR code không đụng màn hình (src/game/a.ts, src/core) không bị gắn visual', () => {
+    expect(decideGate(devPr({ files: ['src/game/a.ts'], comments: [testPass()] }), ctx()).visual).toBeUndefined();
+  });
+});
+
 describe('decideGate: phát hiện bảo mật luôn đến PO (D-030, B1 review #83)', () => {
   const sec = (o = {}) => verdict('FAIL', { security: true, opus: true, ...o });
   const asked = (ago = 0.5) => pmC(`<!-- pm-ask-po sha=${HEAD} -->`, ago);
@@ -326,8 +349,8 @@ describe('decideGate: phát hiện bảo mật luôn đến PO (D-030, B1 review
     const secV = verdict('FAIL', { h: 'H1', opus: true, security: true, ago: 5 });
     expect(decideGate(devPr({ headSha: 'H2', files: ['docs/notes.md'], comments: [secV] }), ctx()).action).toBe('ask_po');
     const askedC = [secV, pmC('<!-- pm-ask-po sha=H1 -->', 4)];
-    expect(decideGate(devPr({ headSha: 'H2', files: ['public/assets/x.png'], comments: askedC }), ctx()).action).toBe('wait');
-    expect(decideGate(devPr({ headSha: 'H2', files: ['public/assets/x.png'], comments: [...askedC, c('Shine201194', '/review', 1)] }), ctx()).action).toBe('merge');
+    expect(decideGate(devPr({ headSha: 'H2', files: ['docs/notes.md'], comments: askedC }), ctx()).action).toBe('wait');
+    expect(decideGate(devPr({ headSha: 'H2', files: ['docs/notes.md'], comments: [...askedC, c('Shine201194', '/review', 1)] }), ctx()).action).toBe('merge');
   });
   it('pm-ask-po chỉ tính khi nằm trong khối dấu cuối (không tính trong khối code / trích dẫn / giữa câu)', () => {
     const secV = verdict('FAIL', { h: 'H1', opus: true, security: true, ago: 5 });
@@ -385,10 +408,11 @@ describe('decideGate: docs-only phải chặt (Opus review #79, mục 1)', () =>
   it('PR có cả docs/a.md lẫn .gitignore đi luồng code', () => {
     expect(decideGate(devPr({ files: ['docs/a.md', '.gitignore'] }), ctx())).toMatchObject({ action: 'test' });
   });
-  it('docs/, public/assets/ và *.md ở bất cứ đâu vẫn là docs-only', () => {
-    for (const f of ['docs/a.md', 'public/assets/ASSETS.md', 'public/assets/a/b.png', 'README.md', 'assets-list.md']) {
+  it('docs/ và *.md ở bất cứ đâu vẫn là docs-only; ảnh trong public/assets cần chấm hình ảnh (D-035)', () => {
+    for (const f of ['docs/a.md', 'public/assets/ASSETS.md', 'README.md', 'assets-list.md']) {
       expect(decideGate(devPr({ files: [f] }), ctx()).action, f).toBe('merge');
     }
+    expect(decideGate(devPr({ files: ['public/assets/a/b.png'] }), ctx())).toMatchObject({ action: 'review', visual: true });
   });
   it('file .md nằm dưới src/ hay scripts/ vẫn theo luồng code (như luật cũ: CODE_PATHS thắng)', () => {
     expect(decideGate(devPr({ files: ['src/NOTES.md'] }), ctx()).action).toBe('test');
