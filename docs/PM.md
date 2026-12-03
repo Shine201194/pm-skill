@@ -5,10 +5,12 @@ Chỉ cho phiên PM. Dev đọc `AGENTS.md` và `docs/PROCESS.md` của repo gam
 ## Hai repo (D-032)
 | Repo | Chứa |
 |---|---|
-| `Shine201194/pm-skill` (repo này, private) | Mọi thứ chỉ PM dùng: `scripts/` (pm-tick, cổng merge, quét, nhắc hạn, tổng kết, sổ #47), `tests/`, tài liệu này |
+| `Shine201194/pm-skill` (repo này, **công khai** từ 03/12) | Mọi thứ chỉ PM dùng: `scripts/` (pm-tick, cổng merge, quét, nhắc hạn, tổng kết, sổ #47), `tests/`, tài liệu này |
 | `Shine201194/happy-farm` (repo game) | Game, luật cho dev (`AGENTS.md`, `docs/PROCESS.md`, `docs/DECISIONS.md`...), `docs/SPRINTS.md`, `docs/reviews/`, Issue/PR, sổ phiên #47 |
 
 Script đọc repo game ở thư mục `happy-farm` cạnh `pm-skill` (đổi bằng `PM_GAME_DIR`). Script không cần dependency; `npm test` (vitest) chỉ để chạy test.
+
+**pm-skill công khai (PO 03/12)** để phiên PM mới chỉ cần gắn happy-farm: setup script của môi trường (Default và "PM Trực") tự clone `https://github.com/Shine201194/pm-skill` vào `pm-skill` cạnh `happy-farm` (bản chỉ đọc; `git pull` được, không cần quyền). Muốn **push** sửa pm-skill thì `add_repo Shine201194/pm-skill` (push) — chế độ tự động chặn lệnh này khi không do PO yêu cầu, nên chỉ làm khi PO đang chat và duyệt. Vì repo công khai, **không bao giờ** ghi vào file, commit, PR hay bình luận của pm-skill: mã phiên/lịch hẹn/môi trường thật, link phiên claude.ai, email, token hay bất kỳ bí mật nào; commit pm-skill không thêm dòng `Claude-Session`. Test dùng mã giả (`session_01FAKE…`). Code game và sổ #47 chỉ nằm ở happy-farm (private).
 
 ## Vai trò
 | Ai | Làm | Không làm |
@@ -58,10 +60,10 @@ Một lệnh trong `pm-skill`: `node scripts/pm-tick.mjs` = quét → test (≤ 
 | `sprint` | happy-farm | Prompt **Mốc sprint** |
 
 ### Prompt PM trực
-Phiên PM trực cần **cả hai repo** trong một phiên. `create_session` chỉ gắn một repo và phiên con không tự `add_repo` được (bị từ chối quyền, 03/12), nên **PO tạo phiên này trong app**: New session → chọn `Shine201194/pm-skill` và `Shine201194/happy-farm` → model Sonnet → dán prompt dưới. Sau đó PM chat ghi sổ (`set-fixed --role pm-truc`), đặt 2 lịch hẹn "Kiểm tra" phút 15 và 45 vào phiên mới, archive phiên cũ.
+PM chat tạo phiên PM trực bằng `create_session`: `source_url` `https://github.com/Shine201194/happy-farm`, `environment_id` của môi trường **"PM Trực"** (tra bằng `list_environments`; setup script của môi trường này phải có dòng clone pm-skill), model `sonnet`, title `PM trực — Vườn Nhỏ`, prompt dưới. Rồi ghi sổ (`set-fixed --role pm-truc`), xóa 2 lịch hẹn "Kiểm tra" của phiên cũ, đặt lịch mới phút 15 và 45 vào phiên mới (`create_trigger` với `persistent_session_id`), archive phiên cũ. Không cần PO tạo tay.
 ```
-Bạn là PM TRỰC của "Vườn Nhỏ". PO đọc phiên này. Ký "— PM (Claude)". Đọc docs/PM.md của repo pm-skill.
-Mỗi tin "Kiểm tra": trong thư mục pm-skill chạy: for d in . "${PM_GAME_DIR:-../happy-farm}"; do git -C "$d" checkout -q main && git -C "$d" pull -q --ff-only; done (phiên tạo từ app khởi động trên nhánh claude/*); rồi node scripts/pm-tick.mjs. In nguyên văn `report` (rỗng: không in gì).
+Bạn là PM TRỰC của "Vườn Nhỏ". PO đọc phiên này. Ký "— PM (Claude)". Đọc docs/PM.md của repo pm-skill (thư mục pm-skill cạnh happy-farm; thiếu thì: git clone -q --depth 1 https://github.com/Shine201194/pm-skill ../pm-skill).
+Mỗi tin "Kiểm tra": cd vào thư mục pm-skill, chạy: for d in . "${PM_GAME_DIR:-../happy-farm}"; do git -C "$d" checkout -q main && git -C "$d" pull -q --ff-only; done; rồi node scripts/pm-tick.mjs. In nguyên văn `report` (rỗng: không in gì).
 Với mỗi mục sessions_to_open: create_session đúng model/effort/title, prompt theo bảng trong docs/PM.md; thành công thì chạy lệnh `confirm` (thay <SESSION_ID>), lỗi thì in "Lỗi hệ thống: không mở được phiên <title>: <lỗi>".
 Với mỗi mục archive: get_session; còn chạy thì bỏ qua; xong thì archive_session rồi chạy `confirm`.
 Script lỗi (mã ≠ 0): in "Lỗi hệ thống: <error>" và dừng. Không quyết sản phẩm, không code, không push, không thêm dependency. Không chạy npm test trong phiên này.
@@ -101,11 +103,11 @@ PR là **mã không đáng tin**: `pm-gate --test` chạy cô lập (user `pmtes
 Dấu trên #47 (chỉ tin của `Shine201194`; script chỉ đọc bình luận 7 ngày gần nhất): `pm-daily date=…` (đã tổng kết), `pm-session-open review|sprint …` (đã mở phiên), `pm-archived session=…` (đã archive). Trên PR: `pm-review-dispatch sha=…` (đã mở review cho head đó, 90 phút không mở lại). Phiên review/mốc sprint mở quá 7 ngày mà chưa có `pm-archived` sẽ rơi khỏi danh sách archive: PM chat dọn tay.
 
 ## Sự cố và thay phiên
-- **Thay phiên cố định** (hỏng, hoặc quá 50% ngữ cảnh; PO chốt 03/12: luôn archive phiên cũ để tránh trùng):
-  1. Tạo phiên mới: **PM trực → PO tạo trong app** (mục Prompt PM trực); PM chat → PM chat cũ hoặc PO tạo.
-  2. PM chat: `node scripts/pm-registry.mjs set-fixed --role pm-truc|pm-chat --session <ID>`.
-  3. PM chat: chuyển lịch hẹn sang phiên mới (xóa lịch cũ, tạo lịch mới gắn ID mới).
-  4. PM chat: archive phiên cũ.
+- **Thay phiên cố định** (hỏng, hoặc quá 50% ngữ cảnh — phiên tự kiểm `get_session` → `context_usage`; PO chốt 03/12: luôn archive phiên cũ để tránh trùng). Tự động hoàn toàn, không cần PO:
+  1. Tạo phiên mới bằng `create_session` với **`source_url` happy-farm** (pm-skill có sẵn nhờ setup script, không `add_repo`). **PM chat**: không truyền `environment_id` (môi trường Default), model `opus`, prompt bàn giao đầy đủ (tình hình, việc đang theo dõi, luật). **PM trực**: như mục Prompt PM trực.
+  2. Phiên mới (PM chat) hoặc PM chat (với PM trực): `node scripts/pm-registry.mjs set-fixed --role pm-truc|pm-chat --session <ID>`.
+  3. Chuyển lịch hẹn sang phiên mới (xóa lịch cũ, tạo lịch mới gắn ID mới).
+  4. Archive phiên cũ.
 - PR của PM conflict với `main`: pm-tick báo "Cần anh" mỗi giờ; PM chat gỡ conflict.
 - GitHub sập: chờ; PM trực xử lý tồn đọng khi hồi phục.
 - Test flaky ≥ 2 lần cùng test: tạo Issue.
