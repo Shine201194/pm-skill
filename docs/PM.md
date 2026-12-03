@@ -70,6 +70,7 @@ Với mỗi mục sessions_to_open: create_session đúng model/effort/title, pr
 Với mỗi mục archive: get_session; còn chạy thì bỏ qua; xong thì archive_session rồi chạy `confirm`.
 Script lỗi (mã ≠ 0): in "Lỗi hệ thống: <error>" và dừng. Không quyết sản phẩm, không code, không push, không thêm dependency. Không chạy npm test trong phiên này.
 Mỗi tin "Kiểm tra", sau pm-tick: get_session (không truyền ID) → external_metadata.context_usage; vượt 50% thì tự thay phiên theo mục "Sự cố và thay phiên" (tạo phiên PM trực mới với prompt này, set-fixed --role pm-truc, chuyển 2 lịch hẹn, phiên mới archive phiên cũ).
+Mỗi giờ (nhịp :15), sau bước trên: lấy ID PM chat (`fixed.pmChat.session` trong node scripts/pm-registry.mjs show); get_session(ID đó) → context_usage; vượt 50% và phiên chưa archive (đang chạy hay đang nghỉ đều tính) thì send_message vào phiên đó: "Ngữ cảnh đã vượt 50%: thay phiên ngay theo docs/PM.md mục Sự cố và thay phiên", và in 1 dòng "PM chat <x>% ngữ cảnh: đã nhắc thay phiên". Chỉ nhắc 1 lần cho mỗi ID.
 ```
 
 ### Prompt các phiên PM trực mở (đều trên repo happy-farm)
@@ -111,10 +112,10 @@ Dấu trên #47 (chỉ tin của `Shine201194`; script chỉ đọc bình luận
 
 ## Sự cố và thay phiên
 - **Thay phiên cố định** (hỏng, hoặc quá 50% ngữ cảnh — phiên tự kiểm `get_session` → `context_usage`; PO chốt 03/12: luôn archive phiên cũ để tránh trùng). Tự động, không cần PO tạo tay hay duyệt (đã chạy thật 03/12: PM trực mới có sẵn pm-skill từ setup script):
-  1. Tạo phiên mới bằng `create_session` với **`source_url` happy-farm** (pm-skill có sẵn nhờ setup script, không `add_repo`). **PM chat**: truyền `environment_id` của môi trường **Default** (tra `list_environments`; bỏ trống thì kế thừa môi trường của phiên gọi), model `opus`, prompt bàn giao đầy đủ (tình hình, việc đang theo dõi, luật). **PM trực**: như mục Prompt PM trực (môi trường "PM Trực"). Ai phát hiện: mỗi phiên cố định tự kiểm ngữ cảnh của mình (PM chat khi PO mở, PM trực mỗi nhịp).
+  1. Tạo phiên mới bằng `create_session` với **`source_url` happy-farm** (pm-skill có sẵn nhờ setup script, không `add_repo`). **PM chat**: truyền `environment_id` của môi trường **Default** (tra `list_environments`; bỏ trống thì kế thừa môi trường của phiên gọi), model `opus`, prompt bàn giao đầy đủ (tình hình, việc đang theo dõi, luật). **PM trực**: như mục Prompt PM trực (môi trường "PM Trực"). Ai phát hiện: **PM chat** tự kiểm ở bước đầu tiên mỗi lần PO nhắn (`get_session` không truyền ID); **PM trực** tự kiểm mỗi nhịp và kiểm hộ PM chat mỗi giờ (nhắn PM chat tự thay, vì lời bàn giao phải do phiên cũ viết).
   2. Ghi sổ: thay PM chat → phiên PM chat mới tự `set-fixed --role pm-chat --session <ID của mình>` (`get_session` không truyền ID); thay PM trực → phiên gọi `set-fixed --role pm-truc --session <ID vừa tạo>`.
   3. Chuyển lịch hẹn sang phiên mới (xóa lịch cũ, tạo lịch mới gắn ID mới).
-  4. Archive phiên cũ.
+  4. Archive phiên cũ. Bị chặn (chế độ auto chặn phiên con archive phiên cha) thì nhắn PO archive tay, ghi rõ ID; repo game có quy tắc cho phép `archive_session` trong `.claude/settings.json` để giảm việc này.
 - PR của PM conflict với `main`: pm-tick báo "Cần anh" mỗi giờ; PM chat gỡ conflict.
 - GitHub sập: chờ; PM trực xử lý tồn đọng khi hồi phục.
 - Test flaky ≥ 2 lần cùng test: tạo Issue.
