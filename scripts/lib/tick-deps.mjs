@@ -48,7 +48,13 @@ export function realDeps({ client, now = new Date(), repoDir, mods, fileExists =
         const verdict = !closed && parseMarkers(await client.getAll(`${R}/issues/${o.pr}/comments`, { maxPages: 3, softCap: true })).verdicts.some((v) => v.sha === o.head || v.at > o.at);
         done.set(`${o.pr}:${o.head}`, closed || verdict);
       }
-      return archiveCandidates(opened, { now, prDone: (pr, head) => done.get(`${pr}:${head}`) === true, reviewFileExists: (v) => fileExists(`${repoDir}docs/reviews/${v}.md`) });
+      const moved = new Map();
+      for (const o of opened.filter((x) => x.type === 'conflict')) {
+        const pr = await client.get(`${R}/pulls/${o.pr}`);
+        // Phiên gỡ xong khi đã push (head đổi) hoặc PR đã đóng.
+        moved.set(`${o.pr}:${o.head}`, pr?.state === 'closed' || (pr?.head?.sha && pr.head.sha !== o.head));
+      }
+      return archiveCandidates(opened, { now, conflictDone: (pr, head) => moved.get(`${pr}:${head}`) === true, prDone: (pr, head) => done.get(`${pr}:${head}`) === true, reviewFileExists: (v) => fileExists(`${repoDir}docs/reviews/${v}.md`) });
     },
   };
 }

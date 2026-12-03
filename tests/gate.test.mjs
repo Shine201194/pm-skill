@@ -52,8 +52,17 @@ describe('decideGate: conflict', () => {
     const r = decideGate(devPr({ mergeableState: 'dirty', comments: [pmC('<!-- nudge-conflict sha=old -->')] }), ctx());
     expect(r).toMatchObject({ action: 'conflict' });
   });
-  it('PR của PM bị conflict: wait (PM chat xử lý, pm-tick báo PO), không bình luận tự nhắc mình', () => {
-    expect(decideGate(pmPr({ mergeableState: 'dirty' }), ctx())).toMatchObject({ action: 'wait', reason: expect.stringMatching(/PM/) });
+  it('PR của PM bị conflict, chưa mở phiên gỡ cho head này → resolve_conflict (PM trực mở phiên Sonnet gỡ)', () => {
+    expect(decideGate(pmPr({ mergeableState: 'dirty' }), ctx())).toMatchObject({ action: 'resolve_conflict' });
+    const old = pmC('<!-- pm-conflict-dispatch sha=old9 session=session_K -->', 0.5);
+    expect(decideGate(pmPr({ mergeableState: 'dirty', comments: [old] }), ctx())).toMatchObject({ action: 'resolve_conflict' });
+  });
+  it('PR của PM conflict, đã mở phiên gỡ < 2 giờ → wait; ≥ 2 giờ → wait "chưa gỡ được" (pm-tick báo PO); dấu giả của dev bị bỏ qua', () => {
+    const d = (ago, who = pmC) => who(`<!-- pm-conflict-dispatch sha=${HEAD} session=session_K -->`, ago);
+    expect(decideGate(pmPr({ mergeableState: 'dirty', comments: [d(1)] }), ctx())).toMatchObject({ action: 'wait', reason: expect.stringMatching(/^conflict với main: PR của PM, đã mở phiên gỡ/) });
+    expect(decideGate(pmPr({ mergeableState: 'dirty', comments: [d(2.5)] }), ctx())).toMatchObject({ action: 'wait', reason: expect.stringMatching(/^conflict với main: PR của PM, phiên gỡ chưa xong sau 2 giờ/) });
+    const fake = d(1, (b, a) => c('luthecat0202', b, a));
+    expect(decideGate(pmPr({ mergeableState: 'dirty', comments: [fake] }), ctx())).toMatchObject({ action: 'resolve_conflict' });
   });
 });
 

@@ -82,6 +82,14 @@ describe('realDeps: dấu trạng thái trên #47', () => {
     expect(await d.sprintDispatched('S1')).toBe(true);
     expect(paths[0]).toContain(`since=${encodeURIComponent(new Date(NOW.getTime() - REGISTRY_WINDOW_DAYS * 86400000).toISOString())}`);
   });
+  it('finishedSessions: phiên gỡ conflict xong khi PR đổi head hoặc đã đóng; head còn nguyên thì chưa', async () => {
+    const f = fake([
+      cm('Shine201194', '<!-- pm-session-open conflict pr=20 sha=cc0 session=session_K -->', 2),
+      cm('Shine201194', '<!-- pm-session-open conflict pr=21 sha=cc1 session=session_L -->', 2),
+      cm('Shine201194', '<!-- pm-session-open conflict pr=22 sha=cc2 session=session_M -->', 2),
+    ], { prs: { 20: { state: 'open', head: { sha: 'dd0' } }, 21: { state: 'open', head: { sha: 'cc1' } }, 22: { state: 'closed', head: { sha: 'cc2' } } } });
+    expect((await deps(f).finishedSessions()).map((x) => x.session)).toEqual(['session_K', 'session_M']);
+  });
   it('finishedSessions: review có verdict cho head MỚI HƠN (dev push sau khi mở phiên) cũng là xong', async () => {
     const f = fake([cm('Shine201194', '<!-- pm-session-open review pr=7 sha=aa7 session=session_A -->', 2)], {
       prs: { 7: { state: 'open' } },

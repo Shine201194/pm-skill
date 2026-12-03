@@ -106,6 +106,9 @@ export function parseMarkers(comments) {
   return { tests, verdicts, askPo };
 }
 
+/** Phiên gỡ conflict PR của PM mở quá lâu mà PR vẫn conflict → báo PO. */
+export const CONFLICT_STALE_HOURS = 2;
+
 const hasNudged = (comments, sha) => (comments ?? []).some((c) => isTrusted(c) && body(c).includes(`<!-- nudge-conflict sha=${sha} -->`));
 
 const hasMarker = (comments, marker) => (comments ?? []).filter((c) => isTrusted(c) && body(c).includes(marker)).reduce((m, c) => Math.max(m, ts(c)), -Infinity);
@@ -113,7 +116,7 @@ const hasMarker = (comments, marker) => (comments ?? []).filter((c) => isTrusted
 /**
  * pr: {number, author, headRef, headSha, draft, mergeableState, files[], comments[], reviews[], labels?[]}
  * ctx: {mainSha, now: Date}
- * → {action: 'conflict'|'notify'|'test'|'review'|'merge'|'takeover'|'ask_po'|'wait', reason, reviewer?, kind?, ruleChange?}
+ * → {action: 'conflict'|'resolve_conflict'|'notify'|'test'|'review'|'merge'|'takeover'|'ask_po'|'wait', reason, reviewer?, kind?, ruleChange?}
  */
 export function decideGate(pr, ctx) {
   const wait = (reason) => ({ action: 'wait', reason });
@@ -138,7 +141,14 @@ export function decideGate(pr, ctx) {
     return nudged ? wait('PR của dev sửa `.github/`: không tự merge (D-010), PM xử lý trong phiên PM') : { action: 'notify', kind: 'protected', reason: 'PR của dev sửa `.github/`: nhắc tác giả tách phần đó ra' };
   }
   if (pr.mergeableState === 'dirty') {
-    if (isPm) return wait('conflict với main: PR của PM, PM chat xử lý (pm-tick báo PO mỗi giờ)');
+    if (isPm) {
+      // PR của PM: PM trực mở một phiên Sonnet gỡ conflict (mỗi head một lần); quá 2 giờ chưa gỡ được thì pm-tick báo PO.
+      const sent = hasMarker(pr.comments, `<!-- pm-conflict-dispatch sha=${head} `);
+      if (sent === -Infinity) return { action: 'resolve_conflict', reason: 'PR của PM conflict với main: mở phiên gỡ' };
+      return ctx.now.getTime() - sent >= CONFLICT_STALE_HOURS * 3600000
+        ? wait('conflict với main: PR của PM, phiên gỡ chưa xong sau 2 giờ')
+        : wait('conflict với main: PR của PM, đã mở phiên gỡ');
+    }
     return hasNudged(pr.comments, head) ? wait('conflict với main (đã nhắc tác giả cho commit này)') : { action: 'conflict', reason: 'PR conflict với main' };
   }
 
