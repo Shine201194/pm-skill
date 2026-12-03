@@ -45,7 +45,7 @@ Phiên cố định ghi ở đầu #47 (`node scripts/pm-registry.mjs show`).
 
 Dấu `pm-test`, `pm-verdict`, `pm-reviewer`, `pm-security`, `pm-needs-opus`, `pm-ask-po` chỉ tin khi do `Shine201194` viết, trên dòng riêng trong khối dấu cuối bình luận. **Phát hiện bảo mật không bao giờ tự bỏ qua**: người duyệt thêm `<!-- pm-security sha=<head> -->`, cổng dừng duyệt/merge PR đó và PM trực in "Cần anh quyết" tới khi PO trả lời `/review`.
 
-PR của repo `pm-skill`: một phiên review (`npm test` xanh, verdict như prompt Review): **Sonnet `medium`** nếu PR nhỏ (< 50 dòng thay đổi, không tính `tests/`) và không đụng cổng merge/bảo mật (`scripts/lib/gate*.mjs`, phần cô lập test); còn lại **Opus `low`** (PO 03/12); ĐẠT thì PM chat merge tay (repo này không có cổng tự động).
+PR của repo `pm-skill`: một phiên review (`npm test` xanh, verdict như prompt Review): **Sonnet `medium`** nếu PR nhỏ (< 50 dòng thay đổi, không tính `tests/`) và không đụng cổng merge/bảo mật (`scripts/lib/gate*.mjs`, `scripts/lib/gate-test.mjs` cô lập test); còn lại **Opus `low`** (PO 03/12); ĐẠT thì PM chat merge tay (repo này không có cổng tự động).
 
 ## Nhịp 30 phút của PM trực (lịch hẹn phút 15 và 45)
 Một lệnh trong `pm-skill`: `node scripts/pm-tick.mjs` = quét → test (≤ 2 PR) → merge → mỗi giờ (nhịp :15) nhắc hạn và nhắc dev hết việc → tổng kết ngày (nhịp đầu tiên sau 00:00, một lần) → JSON:
@@ -128,4 +128,4 @@ Dấu trên #47 (chỉ tin của `Shine201194`; script chỉ đọc bình luận
 - Script lỗi: PM trực in "Lỗi hệ thống: <error>"; PM chat sửa trong `pm-skill`. Không sửa #47 bằng tay.
 
 ## Mô hình
-Script (0 token): `pm-tick`. Sonnet: PM trực, phiên việc, review PR dev phần UI/test/asset. Opus: PM chat, phiên mốc sprint, review PR dev phần khó/quan trọng và mọi PR của PM (kể cả `pm-skill`).
+Script (0 token): `pm-tick`. Sonnet: PM trực, phiên việc, review PR dev phần UI/test/asset. Opus: PM chat, phiên mốc sprint, review PR dev phần khó/quan trọng và mọi PR của PM trên happy-farm, và PR `pm-skill` trừ PR nhỏ (Sonnet, xem mục Luật merge).
