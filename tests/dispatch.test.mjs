@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { archiveCandidates, archivedMarker, parseOpened, reviewOpenedMarkers, sprintOpenedMarker } from '../scripts/lib/dispatch.mjs';
+import { archiveCandidates, archivedMarker, conflictOpenedMarkers, parseOpened, reviewOpenedMarkers, sprintOpenedMarker } from '../scripts/lib/dispatch.mjs';
 
 const NOW = new Date('2026-12-03T05:00:00Z');
 const iso = (min) => new Date(NOW.getTime() - min * 60000).toISOString();
@@ -61,5 +61,23 @@ describe('archiveCandidates', () => {
   it('phiên mới mở (< 15 phút) chưa xét', () => {
     const fresh = [{ type: 'review', pr: 7, head: 'a7', session: 'session_A', at: Date.parse(iso(5)) }];
     expect(archiveCandidates(fresh, { now: NOW, prDone: () => true, reviewFileExists: () => true })).toEqual([]);
+  });
+});
+
+describe('phiên gỡ conflict PR của PM', () => {
+  it('dấu mở phiên: trên PR (cổng không mở trùng) và trên #47 (để archive)', () => {
+    expect(conflictOpenedMarkers({ pr: 116, head: 'abc1', session: 'session_K' })).toEqual({
+      pr: '<!-- pm-conflict-dispatch sha=abc1 session=session_K -->',
+      registry: '<!-- pm-session-open conflict pr=116 sha=abc1 session=session_K -->',
+    });
+    expect(() => conflictOpenedMarkers({ pr: 'x', head: 'abc1', session: 'session_K' })).toThrow(/không hợp lệ/);
+  });
+  it('parseOpened đọc phiên conflict; archive khi PR đã đổi head hoặc đóng', () => {
+    const body = '<!-- pm-session-open conflict pr=116 sha=abc1 session=session_K -->';
+    const opened = parseOpened([{ user: { login: 'Shine201194' }, body, created_at: iso(50) }]);
+    expect(opened).toEqual([{ type: 'conflict', pr: 116, head: 'abc1', session: 'session_K', at: Date.parse(iso(50)) }]);
+    const base = { now: NOW, prDone: () => false, reviewFileExists: () => false };
+    expect(archiveCandidates(opened, { ...base, conflictDone: () => false })).toEqual([]);
+    expect(archiveCandidates(opened, { ...base, conflictDone: (pr, head) => pr === 116 && head === 'abc1' })).toMatchObject([{ session: 'session_K', reason: 'gỡ conflict PR #116 xong' }]);
   });
 });

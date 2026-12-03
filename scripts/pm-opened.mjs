@@ -2,11 +2,12 @@
 // PM trực chạy lệnh này NGAY SAU khi create_session / archive_session thành công (D-032). Chưa có dấu thì nhịp sau
 // pm-tick tự đưa lại phiên vào sessions_to_open, nên mở hỏng không bị khóa.
 //   node scripts/pm-opened.mjs review   --pr N --head SHA --reviewer opus|sonnet --session session_X
+//   node scripts/pm-opened.mjs conflict --pr N --head SHA --session session_X
 //   node scripts/pm-opened.mjs sprint   --sprint S1 --session session_X
 //   node scripts/pm-opened.mjs archived --session session_X
 import { parseArgs } from 'node:util';
 import { cliMain, isMain } from './lib/cli.mjs';
-import { archivedMarker, reviewOpenedMarkers, sprintOpenedMarker } from './lib/dispatch.mjs';
+import { archivedMarker, conflictOpenedMarkers, reviewOpenedMarkers, sprintOpenedMarker } from './lib/dispatch.mjs';
 import { createClient, PmError, REPO } from './lib/gh.mjs';
 
 const R = `repos/${REPO}`;
@@ -28,12 +29,16 @@ export async function runOpened(argv, { client = createClient() } = {}) {
     // #47 trước: lỗi giữa hai bước thì phiên vẫn nằm trong danh sách archive (review pm-skill#1).
     await comment(client, REGISTRY, `Đã mở phiên review PR #${Number(v.pr)}.`, m.registry);
     await comment(client, Number(v.pr), `PM trực đã mở phiên review ${v.reviewer === 'opus' ? 'Opus' : 'Sonnet'} cho commit này.`, m.pr);
+  } else if (cmd === 'conflict') {
+    const m = conflictOpenedMarkers({ pr: v.pr, head: v.head, session: v.session });
+    await comment(client, REGISTRY, `Đã mở phiên gỡ conflict PR #${Number(v.pr)}.`, m.registry);
+    await comment(client, Number(v.pr), 'PM trực đã mở phiên gỡ conflict với `main` cho commit này.', m.pr);
   } else if (cmd === 'sprint') {
     await comment(client, REGISTRY, `Đã mở phiên Opus cho mốc sprint ${v.sprint}.`, sprintOpenedMarker({ sprint: v.sprint, session: v.session }));
   } else if (cmd === 'archived') {
     await comment(client, REGISTRY, 'Đã archive phiên.', archivedMarker(v.session));
   } else {
-    throw new PmError(`Lệnh không hợp lệ: ${cmd ?? '(trống)'}. Dùng review, sprint hoặc archived`);
+    throw new PmError(`Lệnh không hợp lệ: ${cmd ?? '(trống)'}. Dùng review, conflict, sprint hoặc archived`);
   }
   return { ok: true, action: cmd, session: v.session };
 }

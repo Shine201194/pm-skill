@@ -59,6 +59,7 @@ Một lệnh trong `pm-skill`: `node scripts/pm-tick.mjs` = quét → test (≤ 
 | `review-visual` | happy-farm | Prompt **Review hình ảnh** (D-035) |
 | `work` | happy-farm | Prompt **Phiên việc** (Issue #`issue`) |
 | `takeover` | happy-farm | Prompt **Nhận lại PR** (PR #`pr`) |
+| `conflict` | happy-farm | Prompt **Gỡ conflict** (PR #`pr` của PM) |
 | `sprint` | happy-farm | Prompt **Mốc sprint** |
 
 ### Prompt PM trực
@@ -92,6 +93,10 @@ Phiên này chỉ làm Issue #<n> — <tiêu đề> của "Vườn Nhỏ". Đọ
 ```
 PR #<n> của "Vườn Nhỏ" đã CẦN SỬA 3 lần nên PM nhận lại (D-025). Đọc AGENTS.md, docs/CODING_RULES.md, docs/LESSONS.md, Issue, PR và mọi verdict. Checkout nhánh của PR, sửa đúng các lỗi verdict nêu (TDD), npm run check + npm run test:e2e xanh, push lên chính nhánh đó (không force-push), bình luận tóm tắt. Subscribe PR và sửa theo verdict tới khi merge, rồi dừng.
 ```
+**Gỡ conflict** (Sonnet; title `PM PR #<n>: gỡ conflict`) — PR của PM conflict với `main`, mỗi head một phiên; quá 2 giờ PR vẫn conflict thì pm-tick báo PO:
+```
+PR #<n> của "Vườn Nhỏ" (PR của PM) đang conflict với main. Chỉ gỡ conflict, không đổi tính năng. Đọc AGENTS.md, docs/CODING_RULES.md. Checkout nhánh của PR, git fetch origin main && git merge origin/main (không rebase, không force-push). Giải conflict giữ ý định của CẢ HAI bên; npm ci, npm run check + npm run test:e2e xanh rồi commit merge và push lên chính nhánh đó. Nếu không chắc cách giữ cả hai bên (hai bên sửa cùng logic theo hướng khác nhau) hoặc test đỏ mà không rõ vì sao: KHÔNG push, bình luận trên PR các file conflict và lý do, rồi dừng (PM chat xử lý). Ký "— PM (Claude)".
+```
 **Mốc sprint** (Opus; title `Mốc sprint S<N>`):
 ```
 Sprint S<N> của "Vườn Nhỏ" đã kết thúc. Đọc docs/PROCESS.md (mục Review code theo phiên bản), docs/SPRINTS.md, docs/ROADMAP.md. Làm: test tích hợp trên main (npm run check + npm run test:e2e); review toàn bộ code dev đã merge trong sprint → docs/reviews/v0.<N+1>.md (theo dev, mức, bằng chứng), kiểm public/assets/ASSETS.md đủ và đúng nguồn cho mọi asset mới; bài học vào docs/LESSONS.md; Issue sửa; tag v0.<N+1>; kế hoạch sprint sau (~75% năng lực) trong docs/SPRINTS.md và TẠO SẴN toàn bộ Issue của sprint đó (Độ khó, Bắt đầu, Hạn ISO; giao người hoặc "ai rảnh trước nhận"). Phát hiện bảo mật hoặc việc cần PO: nêu rõ trên Issue needs-po. Xong thì dừng.
@@ -116,7 +121,7 @@ Dấu trên #47 (chỉ tin của `Shine201194`; script chỉ đọc bình luận
   2. Ghi sổ: thay PM chat → phiên PM chat mới tự `set-fixed --role pm-chat --session <ID của mình>` (`get_session` không truyền ID); thay PM trực → phiên gọi `set-fixed --role pm-truc --session <ID vừa tạo>`.
   3. Chuyển lịch hẹn sang phiên mới (xóa lịch cũ, tạo lịch mới gắn ID mới).
   4. Archive phiên cũ. Bị chặn (chế độ auto chặn phiên con archive phiên cha) thì nhắn PO archive tay, ghi rõ ID; repo game có quy tắc cho phép `archive_session` trong `.claude/settings.json` để giảm việc này.
-- PR của PM conflict với `main`: pm-tick báo "Cần anh" mỗi giờ; PM chat gỡ conflict.
+- PR của PM conflict với `main`: pm-tick đưa phiên **Gỡ conflict** (Sonnet) vào `sessions_to_open`, mỗi head một lần; phiên xong (PR đổi head hoặc đóng) thì vào `archive`. Sau 2 giờ PR vẫn conflict: pm-tick báo "Cần anh" mỗi giờ, PM chat gỡ.
 - GitHub sập: chờ; PM trực xử lý tồn đọng khi hồi phục.
 - Test flaky ≥ 2 lần cùng test: tạo Issue.
 - Script lỗi: PM trực in "Lỗi hệ thống: <error>"; PM chat sửa trong `pm-skill`. Không sửa #47 bằng tay.

@@ -16,6 +16,13 @@ describe('pm-opened: đăng dấu SAU khi mở/archive phiên thành công (D-03
     expect(f.posts[1][1]).toContain('\n<!-- pm-review-dispatch sha=abc123 reviewer=opus session=session_X -->\n— PM (Claude)');
     expect(f.posts[0][1]).toContain('<!-- pm-session-open review pr=7 sha=abc123 session=session_X -->');
   });
+  it('conflict: dấu trên #47 trước rồi trên PR', async () => {
+    const f = fake();
+    await runOpened(['conflict', '--pr', '116', '--head', 'abc1', '--session', 'session_K'], { client: f.client });
+    expect(f.posts.map((p) => p[0])).toEqual([`${R}/issues/47/comments`, `${R}/issues/116/comments`]);
+    expect(f.posts[0][1]).toContain('<!-- pm-session-open conflict pr=116 sha=abc1 session=session_K -->');
+    expect(f.posts[1][1]).toContain('<!-- pm-conflict-dispatch sha=abc1 session=session_K -->');
+  });
   it('sprint và archived: chỉ đăng lên #47', async () => {
     const f = fake();
     await runOpened(['sprint', '--sprint', 'S1', '--session', 'session_Y'], { client: f.client });
