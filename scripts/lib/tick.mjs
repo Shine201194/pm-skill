@@ -115,5 +115,11 @@ export async function runTick({ now = new Date(), deps }) {
     }
   }
 
-  return { ok: true, report: poLines.join('\n'), po_lines: poLines, pm_chat_lines: pmChatLines, sessions_to_open: sessions, archive: [...(scan.archive ?? []).map((a) => ({ ...a, confirm: `node scripts/pm-registry.mjs archive --issue ${a.issue} --pr ${JSON.stringify(a.pr)}` })), ...doneSessions], merged, tested, steps };
+  const archive = [
+    ...(scan.archive ?? []).map((a) => ({ ...a, confirm: `node scripts/pm-registry.mjs archive --issue ${a.issue} --pr ${JSON.stringify(a.pr)}` })),
+    ...doneSessions,
+    // Phiên PM chat cũ (phiên con không được archive phiên cha, nên PM trực archive thay).
+    ...(scan.fixed_archive ?? []).map((a) => ({ type: 'fixed', role: a.role, session: a.session, confirm: `node scripts/pm-registry.mjs archived-fixed --session ${a.session}` })),
+  ];
+  return { ok: true, report: poLines.join('\n'), po_lines: poLines, pm_chat_lines: pmChatLines, sessions_to_open: sessions, archive, merged, tested, steps };
 }

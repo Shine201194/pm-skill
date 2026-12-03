@@ -51,7 +51,7 @@ PR của repo `pm-skill`: một phiên review (`npm test` xanh, verdict như pro
 Một lệnh trong `pm-skill`: `node scripts/pm-tick.mjs` = quét → test (≤ 2 PR) → merge → mỗi giờ (nhịp :15) nhắc hạn và nhắc dev hết việc → tổng kết ngày (nhịp đầu tiên sau 00:00, một lần) → JSON:
 - `report`: in nguyên văn cho PO (rỗng thì không in). Gồm "Cần anh quyết: …" (needs-po, PR của PM CẦN SỬA 3 lần, bảo mật), "Cần anh: #N … quá hạn …" (trễ > 1 giờ), "Cần anh: hết việc trong sprint", "Lỗi hệ thống: …", tổng kết ngày.
 - `sessions_to_open[]`: `{type, model, effort?, title, prompt, confirm, pr|issue|sprint, head?}`. Mở bằng `create_session` (model, effort, title đúng như mục; prompt theo bảng dưới, thay `<n>`, `<tiêu đề>`, `<N>`), **mở được rồi mới chạy `confirm`** (thay `<SESSION_ID>` bằng ID vừa tạo). Mở lỗi: không chạy `confirm`, in "Lỗi hệ thống: không mở được phiên <title>: <lỗi>"; nhịp sau tự đưa lại.
-- `archive[]`: với mỗi mục, `get_session`; còn chạy thì bỏ qua (nhịp sau tự đưa lại); đã xong thì `archive_session`, rồi chạy `confirm` (phiên việc: xóa dòng sổ #47; review/mốc sprint: đăng dấu `pm-archived`).
+- `archive[]`: với mỗi mục, `get_session`; còn chạy thì bỏ qua (nhịp sau tự đưa lại); đã xong thì `archive_session`, rồi chạy `confirm` (phiên việc: xóa dòng sổ #47; review/mốc sprint: đăng dấu `pm-archived`; phiên PM chat cũ `type: fixed`: `archived-fixed` xóa khỏi dòng "Chờ archive").
 
 | `prompt` | Repo (`source_url`) | Nội dung |
 |---|---|---|
@@ -68,7 +68,7 @@ PM chat tạo phiên PM trực bằng `create_session`: `source_url` `https://gi
 Bạn là PM TRỰC của "Vườn Nhỏ". PO đọc phiên này. Ký "— PM (Claude)". Đọc docs/PM.md của repo pm-skill (thư mục pm-skill cạnh happy-farm; thiếu thì: git clone -q --depth 1 https://github.com/Shine201194/pm-skill ../pm-skill).
 Mỗi tin "Kiểm tra": cd vào thư mục pm-skill, chạy: for d in . "${PM_GAME_DIR:-../happy-farm}"; do git -C "$d" checkout -q main && git -C "$d" pull -q --ff-only; done; rồi node scripts/pm-tick.mjs. In nguyên văn `report` (rỗng: không in gì).
 Với mỗi mục sessions_to_open: create_session đúng model/effort/title, prompt theo bảng trong docs/PM.md; thành công thì chạy lệnh `confirm` (thay <SESSION_ID>), lỗi thì in "Lỗi hệ thống: không mở được phiên <title>: <lỗi>".
-Với mỗi mục archive: get_session; còn chạy thì bỏ qua; xong thì archive_session rồi chạy `confirm`.
+Với mỗi mục archive: get_session; còn chạy thì bỏ qua; xong thì archive_session rồi chạy `confirm`; archive_session lỗi hoặc bị chặn thì in "Lỗi hệ thống: không archive được phiên <session>: <lỗi>" (nhịp sau tự thử lại).
 Với mỗi dòng pm_chat_lines: send_message vào phiên PM chat (`fixed.pmChat.session` trong node scripts/pm-registry.mjs show), nội dung đúng dòng đó; không in cho PO.
 Script lỗi (mã ≠ 0): in "Lỗi hệ thống: <error>" và dừng. Không quyết sản phẩm, không code, không push, không thêm dependency. Không chạy npm test trong phiên này.
 Mỗi tin "Kiểm tra", sau pm-tick: get_session (không truyền ID) → external_metadata.context_usage; vượt 50% thì tự thay phiên theo mục "Sự cố và thay phiên" (tạo phiên PM trực mới với prompt này, set-fixed --role pm-truc, chuyển 2 lịch hẹn, phiên mới archive phiên cũ).
@@ -108,7 +108,7 @@ Sprint S<N> của "Vườn Nhỏ" đã kết thúc. Đọc docs/PROCESS.md (mụ
 |---|---|
 | `pm-tick.mjs` | **Lệnh duy nhất của PM trực** (mục Nhịp 30 phút) |
 | `pm-opened.mjs` | PM trực chạy sau khi mở/archive phiên thành công (`review`, `sprint`, `archived`): đăng dấu để không mở trùng và để biết phiên nào cần archive |
-| `pm-registry.mjs` | Sổ #47: `show`, `add-session` (`--issue` là số Issue, hoặc số PR với phiên nhận lại PR), `update-session`, `archive`, `set-fixed --role pm-truc\|pm-chat`, `po-notified`, `apply-scan` (chỉ ghi mốc báo PO) |
+| `pm-registry.mjs` | Sổ #47: `show`, `add-session` (`--issue` là số Issue, hoặc số PR với phiên nhận lại PR), `update-session`, `archive`, `set-fixed --role pm-truc\|pm-chat`, `archived-fixed`, `po-notified`, `apply-scan` (chỉ ghi mốc báo PO) |
 | `pm-gate.mjs` | Cổng merge: không tham số = xem hành động; `--test N`, `--merge N`, `--notify N` |
 | `pm-scan.mjs`, `pm-deadlines.mjs` (+ `nudge.sh`), `pm-daily.mjs` | Thư viện của pm-tick, chạy riêng được (`pm-deadlines --dry-run`, `pm-daily --today`) |
 
@@ -119,9 +119,9 @@ Dấu trên #47 (chỉ tin của `Shine201194`; script chỉ đọc bình luận
 ## Sự cố và thay phiên
 - **Thay phiên cố định** (hỏng, hoặc quá ngưỡng ngữ cảnh: **PM chat 30%**, PM trực 50% (PO 03/12: PM chat đọc lại cả ngữ cảnh mỗi lượt Opus nên thay sớm để tiết kiệm) — phiên tự kiểm `get_session` → `context_usage`; PO chốt 03/12: luôn archive phiên cũ để tránh trùng). Tự động, không cần PO tạo tay hay duyệt (đã chạy thật 03/12: PM trực mới có sẵn pm-skill từ setup script):
   1. Tạo phiên mới bằng `create_session` với **`source_url` happy-farm** (pm-skill có sẵn nhờ setup script, không `add_repo`). **PM chat**: truyền `environment_id` của môi trường **Default** (tra `list_environments`; bỏ trống thì kế thừa môi trường của phiên gọi), model `opus`, prompt bàn giao đầy đủ (tình hình, việc đang theo dõi, luật). **PM trực**: như mục Prompt PM trực (môi trường "PM Trực"). Ai phát hiện: **PM chat** tự kiểm ở bước đầu tiên mỗi lần PO nhắn (`get_session` không truyền ID); **PM trực** tự kiểm mỗi nhịp và kiểm hộ PM chat mỗi giờ (nhắn PM chat tự thay, vì lời bàn giao phải do phiên cũ viết).
-  2. Ghi sổ: thay PM chat → phiên PM chat mới tự `set-fixed --role pm-chat --session <ID của mình>` (`get_session` không truyền ID); thay PM trực → phiên gọi `set-fixed --role pm-truc --session <ID vừa tạo>`.
+  2. Ghi sổ: luôn do **phiên gọi** (phiên cũ) chạy ngay sau `create_session`: `set-fixed --role pm-chat|pm-truc --session <ID vừa tạo>`. Phiên mới KHÔNG tự ghi sổ cho mình (chế độ auto chặn vì coi là phiên AI tự đổi người được giám sát, 04/12).
   3. Chuyển lịch hẹn sang phiên mới (xóa lịch cũ, tạo lịch mới gắn ID mới).
-  4. Archive phiên cũ. Bị chặn (chế độ auto chặn phiên con archive phiên cha) thì nhắn PO archive tay, ghi rõ ID; repo game có quy tắc cho phép `archive_session` trong `.claude/settings.json` để giảm việc này.
+  4. Archive phiên cũ. **PM chat**: không ai archive tay. `set-fixed --role pm-chat` tự đưa ID cũ vào dòng `- Chờ archive:` của #47; `pm-tick` đưa nó vào `archive[]` (`type: fixed`) và PM trực archive khi phiên cũ không còn chạy, rồi chạy `confirm` (`archived-fixed --session <ID>`). Lý do: chế độ auto chặn phiên con archive phiên cha, và quy tắc cho phép trong `.claude/settings.json` của repo không có tác dụng (04/12). PM trực archive bị chặn thì in "Lỗi hệ thống: không archive được phiên <ID>: <lỗi>" và nhịp sau thử lại. **PM trực**: phiên mới archive phiên cũ; bị chặn thì nhắn PO archive tay, ghi rõ ID.
 - PR của PM conflict với `main`: pm-tick đưa phiên **Gỡ conflict** (Sonnet) vào `sessions_to_open`, mỗi head một lần; phiên xong (PR đổi head hoặc đóng) thì vào `archive`. Sau 2 giờ PR vẫn conflict: pm-tick đưa dòng vào `pm_chat_lines`, PM trực `send_message` vào phiên PM chat (mỗi giờ), PM chat tự gỡ, không cần PO.
 - GitHub sập: chờ; PM trực xử lý tồn đọng khi hồi phục.
 - Test flaky ≥ 2 lần cùng test: tạo Issue.

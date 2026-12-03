@@ -5,7 +5,8 @@
 //   node scripts/pm-registry.mjs add-session --issue N --session session_X --model sonnet|opus [--opened "DD/MM HH:mm"]
 //   node scripts/pm-registry.mjs update-session --issue N [--pr "#12"] [--status "chờ review"]
 //   node scripts/pm-registry.mjs archive --issue N [--pr "#12 (merged)"] [--at "DD/MM HH:mm"]
-//   node scripts/pm-registry.mjs set-fixed --role pm-truc|pm-chat --session session_X
+//   node scripts/pm-registry.mjs set-fixed --role pm-truc|pm-chat --session session_X   (pm-chat: phiên cũ vào "Chờ archive")
+//   node scripts/pm-registry.mjs archived-fixed --session session_X   (PM trực chạy sau khi archive phiên PM chat cũ)
 //   node scripts/pm-registry.mjs po-notified --issues 44,46 [--clear 7,8] [--at ISO]   (ghi mốc đã báo PO; --clear xóa mục hết needs-po)
 //   node scripts/pm-registry.mjs apply-scan --file scan.json|-      (ghi mốc đã báo PO từ scan, 1 lần ghi)
 // Tuỳ chọn chung: --dry-run (không ghi, in body mới) · --body-file path (đọc/ghi file thay cho Issue #47)
@@ -14,12 +15,12 @@ import { parseArgs } from 'node:util';
 import { cliMain, isMain, readStdin } from './lib/cli.mjs';
 import { createClient, PmError, REPO } from './lib/gh.mjs';
 import {
-  addSession, archiveSession, parseRegistry, setFixedSession, setPoNotified, updateSession,
+  addSession, archiveSession, clearPendingArchive, parseRegistry, setFixedSession, setPoNotified, updateSession,
 } from './lib/registry-doc.mjs';
 import { formatVnIso, formatVnShort } from './lib/time.mjs';
 
 const REGISTRY_ISSUE = 47;
-const COMMANDS = ['show', 'add-session', 'update-session', 'archive', 'set-fixed', 'apply-scan', 'po-notified'];
+const COMMANDS = ['show', 'add-session', 'update-session', 'archive', 'set-fixed', 'archived-fixed', 'apply-scan', 'po-notified'];
 const OPTIONS = {
   issue: { type: 'string' }, session: { type: 'string' }, model: { type: 'string' }, opened: { type: 'string' },
   pr: { type: 'string' }, status: { type: 'string' }, at: { type: 'string' }, role: { type: 'string' },
@@ -66,6 +67,9 @@ export async function runRegistry(argv, { client = createClient(), now = new Dat
     next = archiveSession(body, needIssue(v), { pr: v.pr, at: v.at ?? formatVnShort(now) });
   } else if (cmd === 'set-fixed') {
     next = setFixedSession(body, v.role, v.session);
+  } else if (cmd === 'archived-fixed') {
+    if (!v.session) throw new PmError('archived-fixed cần --session session_X');
+    next = clearPendingArchive(body, v.session);
   } else if (cmd === 'po-notified') {
     const nums = (t, opt) => {
       const a = String(t ?? '').split(',').map((x) => x.trim()).filter(Boolean).map(Number);

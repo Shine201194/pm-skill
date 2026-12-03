@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Quét phần sổ sách cho pm-tick (phiên PM trực, D-031/D-032), in JSON gọn:
 //   node scripts/pm-scan.mjs [--pretty]
-// → {ok, scanned_at, archive, needs_session, needs_po, po_clear, sprint_review_due, assign_work}
+// → {ok, scanned_at, archive, fixed_archive, needs_session, needs_po, po_clear, sprint_review_due, assign_work}
 // Lỗi (API, #47 hỏng, thiếu SPRINTS.md...): stderr "pm-scan: LỖI: ...", stdout {"ok":false,"error":...}, mã thoát 1.
 // PR đang mở do cổng merge (pm-gate) xét; scan không đọc PR chi tiết.
 import { existsSync } from 'node:fs';
@@ -70,6 +70,10 @@ export async function runScan({
     ok: true,
     scanned_at: formatVnIso(now),
     archive,
+    // Phiên PM chat cũ chờ archive (không bao giờ là phiên cố định hiện tại)
+    fixed_archive: reg.fixed.pendingArchive
+      .filter((x) => x !== reg.fixed.pmChat.session && x !== reg.fixed.pmTruc.session)
+      .map((session) => ({ role: 'pm-chat', session })),
     needs_session: needsSession,
     needs_po: needsPo,
     po_clear: poClear,
