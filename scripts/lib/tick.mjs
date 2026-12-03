@@ -15,6 +15,7 @@ const errText = (e) => String(e?.message ?? e);
  */
 export async function runTick({ now = new Date(), deps }) {
   const poLines = [];
+  const pmChatLines = []; // PM trực gửi từng dòng vào phiên PM chat (send_message)
   const steps = {};
   const guard = async (what, fn) => {
     try { return await fn(); } catch (e) { poLines.push(`Lỗi hệ thống: ${what}: ${errText(e)}`); return undefined; }
@@ -97,9 +98,9 @@ export async function runTick({ now = new Date(), deps }) {
     poLines.push(...(steps.deadlines?.po_lines ?? []), ...(steps.deadlines?.errors ?? []).map((e) => `Lỗi hệ thống: nhắc hạn ${e}`));
     if (steps.deadlines?.nudge && !steps.deadlines.nudge.ok) poLines.push(`Lỗi hệ thống: nhắc dev (nudge.sh): ${(steps.deadlines.nudge.tail ?? []).slice(-1)[0] ?? 'lỗi'}`);
     if (scan.assign_work) poLines.push('Cần anh: hết việc trong sprint');
-    // PR của PM conflict mà phiên gỡ (Sonnet) không xong sau 2 giờ → báo PO mỗi giờ để mở PM chat.
+    // PR của PM conflict mà phiên gỡ (Sonnet) không xong sau 2 giờ → PM trực nhắn PM chat (send_message) mỗi giờ, không cần PO.
     for (const w of gate.waiting ?? []) {
-      if (String(w.reason).startsWith('conflict với main: PR của PM, phiên gỡ chưa xong')) poLines.push(`Cần anh: PR #${w.pr} của PM vẫn conflict với main sau 2 giờ (phiên gỡ không xong) — mở PM chat để xử lý`);
+      if (String(w.reason).startsWith('conflict với main: PR của PM, phiên gỡ chưa xong')) pmChatLines.push(`PR #${w.pr} của PM vẫn conflict với main sau 2 giờ (phiên gỡ Sonnet không xong): gỡ conflict theo docs/PM.md mục Sự cố và thay phiên`);
     }
   }
 
@@ -114,5 +115,5 @@ export async function runTick({ now = new Date(), deps }) {
     }
   }
 
-  return { ok: true, report: poLines.join('\n'), po_lines: poLines, sessions_to_open: sessions, archive: [...(scan.archive ?? []).map((a) => ({ ...a, confirm: `node scripts/pm-registry.mjs archive --issue ${a.issue} --pr ${JSON.stringify(a.pr)}` })), ...doneSessions], merged, tested, steps };
+  return { ok: true, report: poLines.join('\n'), po_lines: poLines, pm_chat_lines: pmChatLines, sessions_to_open: sessions, archive: [...(scan.archive ?? []).map((a) => ({ ...a, confirm: `node scripts/pm-registry.mjs archive --issue ${a.issue} --pr ${JSON.stringify(a.pr)}` })), ...doneSessions], merged, tested, steps };
 }

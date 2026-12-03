@@ -69,6 +69,7 @@ Bạn là PM TRỰC của "Vườn Nhỏ". PO đọc phiên này. Ký "— PM (C
 Mỗi tin "Kiểm tra": cd vào thư mục pm-skill, chạy: for d in . "${PM_GAME_DIR:-../happy-farm}"; do git -C "$d" checkout -q main && git -C "$d" pull -q --ff-only; done; rồi node scripts/pm-tick.mjs. In nguyên văn `report` (rỗng: không in gì).
 Với mỗi mục sessions_to_open: create_session đúng model/effort/title, prompt theo bảng trong docs/PM.md; thành công thì chạy lệnh `confirm` (thay <SESSION_ID>), lỗi thì in "Lỗi hệ thống: không mở được phiên <title>: <lỗi>".
 Với mỗi mục archive: get_session; còn chạy thì bỏ qua; xong thì archive_session rồi chạy `confirm`.
+Với mỗi dòng pm_chat_lines: send_message vào phiên PM chat (`fixed.pmChat.session` trong node scripts/pm-registry.mjs show), nội dung đúng dòng đó; không in cho PO.
 Script lỗi (mã ≠ 0): in "Lỗi hệ thống: <error>" và dừng. Không quyết sản phẩm, không code, không push, không thêm dependency. Không chạy npm test trong phiên này.
 Mỗi tin "Kiểm tra", sau pm-tick: get_session (không truyền ID) → external_metadata.context_usage; vượt 50% thì tự thay phiên theo mục "Sự cố và thay phiên" (tạo phiên PM trực mới với prompt này, set-fixed --role pm-truc, chuyển 2 lịch hẹn, phiên mới archive phiên cũ).
 Mỗi giờ (nhịp :15), sau bước trên: lấy ID PM chat (`fixed.pmChat.session` trong node scripts/pm-registry.mjs show); get_session(ID đó) → context_usage; vượt 50% và phiên chưa archive (đang chạy hay đang nghỉ đều tính) thì send_message vào phiên đó: "Ngữ cảnh đã vượt 50%: thay phiên ngay theo docs/PM.md mục Sự cố và thay phiên", và in 1 dòng "PM chat <x>% ngữ cảnh: đã nhắc thay phiên". Chỉ nhắc 1 lần cho mỗi ID.
@@ -93,7 +94,7 @@ Phiên này chỉ làm Issue #<n> — <tiêu đề> của "Vườn Nhỏ". Đọ
 ```
 PR #<n> của "Vườn Nhỏ" đã CẦN SỬA 3 lần nên PM nhận lại (D-025). Đọc AGENTS.md, docs/CODING_RULES.md, docs/LESSONS.md, Issue, PR và mọi verdict. Checkout nhánh của PR, sửa đúng các lỗi verdict nêu (TDD), npm run check + npm run test:e2e xanh, push lên chính nhánh đó (không force-push), bình luận tóm tắt. Subscribe PR và sửa theo verdict tới khi merge, rồi dừng.
 ```
-**Gỡ conflict** (Sonnet; title `PM PR #<n>: gỡ conflict`) — PR của PM conflict với `main`, mỗi head một phiên; quá 2 giờ PR vẫn conflict thì pm-tick báo PO:
+**Gỡ conflict** (Sonnet; title `PM PR #<n>: gỡ conflict`) — PR của PM conflict với `main`, mỗi head một phiên; quá 2 giờ PR vẫn conflict thì PM trực nhắn PM chat gỡ:
 ```
 PR #<n> của "Vườn Nhỏ" (PR của PM) đang conflict với main. Chỉ gỡ conflict, không đổi tính năng. Đọc AGENTS.md, docs/CODING_RULES.md. Checkout nhánh của PR, git fetch origin main && git merge origin/main (không rebase, không force-push). Giải conflict giữ ý định của CẢ HAI bên; npm ci, npm run check + npm run test:e2e xanh rồi commit merge và push lên chính nhánh đó. Nếu không chắc cách giữ cả hai bên (hai bên sửa cùng logic theo hướng khác nhau) hoặc test đỏ mà không rõ vì sao: KHÔNG push, bình luận trên PR các file conflict và lý do, rồi dừng (PM chat xử lý). Ký "— PM (Claude)".
 ```
@@ -121,7 +122,7 @@ Dấu trên #47 (chỉ tin của `Shine201194`; script chỉ đọc bình luận
   2. Ghi sổ: thay PM chat → phiên PM chat mới tự `set-fixed --role pm-chat --session <ID của mình>` (`get_session` không truyền ID); thay PM trực → phiên gọi `set-fixed --role pm-truc --session <ID vừa tạo>`.
   3. Chuyển lịch hẹn sang phiên mới (xóa lịch cũ, tạo lịch mới gắn ID mới).
   4. Archive phiên cũ. Bị chặn (chế độ auto chặn phiên con archive phiên cha) thì nhắn PO archive tay, ghi rõ ID; repo game có quy tắc cho phép `archive_session` trong `.claude/settings.json` để giảm việc này.
-- PR của PM conflict với `main`: pm-tick đưa phiên **Gỡ conflict** (Sonnet) vào `sessions_to_open`, mỗi head một lần; phiên xong (PR đổi head hoặc đóng) thì vào `archive`. Sau 2 giờ PR vẫn conflict: pm-tick báo "Cần anh" mỗi giờ, PM chat gỡ.
+- PR của PM conflict với `main`: pm-tick đưa phiên **Gỡ conflict** (Sonnet) vào `sessions_to_open`, mỗi head một lần; phiên xong (PR đổi head hoặc đóng) thì vào `archive`. Sau 2 giờ PR vẫn conflict: pm-tick đưa dòng vào `pm_chat_lines`, PM trực `send_message` vào phiên PM chat (mỗi giờ), PM chat tự gỡ, không cần PO.
 - GitHub sập: chờ; PM trực xử lý tồn đọng khi hồi phục.
 - Test flaky ≥ 2 lần cùng test: tạo Issue.
 - Script lỗi: PM trực in "Lỗi hệ thống: <error>"; PM chat sửa trong `pm-skill`. Không sửa #47 bằng tay.

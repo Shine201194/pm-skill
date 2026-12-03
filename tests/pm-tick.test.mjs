@@ -185,12 +185,13 @@ describe('runTick: nhắc hạn mỗi giờ, tổng kết một lần mỗi ngà
     const out = await runTick({ now: AT_15, deps: w.deps });
     expect(out.po_lines).toContain('Cần anh: #42 UI quà quá hạn 1 giờ 5 phút (người làm: Lucat)');
   });
-  it('PR của PM conflict mà phiên gỡ chưa xong sau 2 giờ → "Cần anh" ở nhịp :15; đang gỡ thì không báo', async () => {
+  it('PR của PM conflict mà phiên gỡ chưa xong sau 2 giờ → nhắn PM chat (pm_chat_lines), không báo PO; đang gỡ thì không nhắn', async () => {
     const g = { ...emptyGate(), waiting: [{ pr: 90, reason: 'conflict với main: PR của PM, phiên gỡ chưa xong sau 2 giờ' }, { pr: 92, reason: 'conflict với main: PR của PM, đã mở phiên gỡ' }, { pr: 91, reason: 'draft' }] };
     const a = await runTick({ now: AT_15, deps: world({ gates: [g] }).deps });
     const b = await runTick({ now: AT_45, deps: world({ gates: [g] }).deps });
-    expect(a.po_lines).toEqual(['Cần anh: PR #90 của PM vẫn conflict với main sau 2 giờ (phiên gỡ không xong) — mở PM chat để xử lý']);
-    expect(b.po_lines).toEqual([]);
+    expect(a.po_lines).toEqual([]);
+    expect(a.pm_chat_lines).toEqual(['PR #90 của PM vẫn conflict với main sau 2 giờ (phiên gỡ Sonnet không xong): gỡ conflict theo docs/PM.md mục Sự cố và thay phiên']);
+    expect(b.pm_chat_lines).toEqual([]);
   });
   it('resolve_conflict → mở phiên Sonnet gỡ conflict, confirm đăng dấu', async () => {
     const out = await runTick({ now: AT_45, deps: world({ gates: [emptyGate([act(116, 'resolve_conflict', { author: 'Shine201194', head: 'abc1' })])] }).deps });
