@@ -24,3 +24,9 @@ export async function readStdin() {
   for await (const c of process.stdin) chunks.push(c);
   return Buffer.concat(chunks).toString('utf8');
 }
+
+/** Chặn tham số lạ trước khi chạy (03/12: `pm-tick --help` từng chạy thật vì tham số bị bỏ qua). */
+export function rejectUnknownArgs(name, args, allowed) {
+  const bad = args.filter((a) => !allowed.includes(a));
+  if (bad.length) throw new PmError(`${name} không nhận tham số ${bad.join(' ')} (chỉ nhận: ${allowed.join(' ') || 'không tham số'}); không chạy gì.`);
+}

@@ -6,7 +6,7 @@
 // PM trực chỉ: in nguyên văn `report` (rỗng thì không in); mở từng phiên trong `sessions_to_open` đúng model/prompt
 // trong docs/PM.md rồi chạy `confirm` của mục đó; với mỗi mục `archive`: get_session, xong thì archive_session rồi `confirm`.
 // Lỗi: stderr "pm-tick: LỖI: ...", stdout {"ok":false,"error":...}, mã thoát 1 → PM trực in "Lỗi hệ thống: <error>".
-import { cliMain, isMain } from './lib/cli.mjs';
+import { cliMain, isMain, rejectUnknownArgs } from './lib/cli.mjs';
 import { GAME_DIR } from './lib/paths.mjs';
 import { createClient } from './lib/gh.mjs';
 import { runTick } from './lib/tick.mjs';
@@ -19,6 +19,7 @@ import { runScan } from './pm-scan.mjs';
 
 if (isMain(import.meta.url)) {
   await cliMain('pm-tick', async () => {
+    rejectUnknownArgs('pm-tick', process.argv.slice(2), []);
     const client = createClient();
     const now = new Date();
     return runTick({ now, deps: realDeps({ client, now, repoDir: GAME_DIR, mods: { runScan, runRegistry, runDeadlines, runDaily } }) });

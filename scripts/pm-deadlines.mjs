@@ -2,7 +2,7 @@
 // Nhắc hạn + nhắc dev hết việc / PR conflict; pm-tick gọi mỗi giờ (nhịp phút 15). Phần hạn là hàm thuần ở
 // lib/deadlines.mjs, phần nhắc dev là scripts/nudge.sh (bash, không AI). Trễ hơn 1 giờ → `po_lines` cho báo cáo PO.
 //   node scripts/pm-deadlines.mjs [--dry-run]
-import { cliMain, isMain } from './lib/cli.mjs';
+import { cliMain, isMain, rejectUnknownArgs } from './lib/cli.mjs';
 import { DEADLINE_LABELS, decideDeadline } from './lib/deadlines.mjs';
 import { createClient, REPO } from './lib/gh.mjs';
 import { sh } from './lib/gate-test.mjs';
@@ -43,4 +43,4 @@ export async function runDeadlines({ client = createClient(), now = new Date(), 
   return { ok: !errors.length && (!nudge || nudge.ok), checked: issues.length, errors, ops: applied.map((a) => (a.op === 'comment' ? `#${a.issue} comment` : `#${a.issue} ${a.op} ${a.label}`)), po_lines: poLines, nudge };
 }
 
-if (isMain(import.meta.url)) await cliMain('pm-deadlines', () => runDeadlines({ dryRun: process.argv.includes('--dry-run') }));
+if (isMain(import.meta.url)) await cliMain('pm-deadlines', () => { rejectUnknownArgs('pm-deadlines', process.argv.slice(2), ['--dry-run']); return runDeadlines({ dryRun: process.argv.includes('--dry-run') }); });
