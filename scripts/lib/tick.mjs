@@ -2,6 +2,7 @@
 // → báo cáo cho PO + danh sách phiên cần mở. Phần điều phối thuần: mọi tác động ra ngoài đi qua `deps` (để test thứ tự,
 // giới hạn, chống mở trùng). Các script con (pm-scan, pm-gate, pm-deadlines, pm-daily) giữ làm thư viện.
 import { vnDayKey } from './time.mjs';
+import { RULE_REPORT_ISSUE } from './gh.mjs';
 
 export const MAX_TESTS_PER_TICK = 2;
 const MODEL_NAME = { opus: 'Opus', sonnet: 'Sonnet' };
@@ -51,6 +52,7 @@ export async function runTick({ now = new Date(), deps }) {
   for (const a of gate.actions.filter((x) => x.action === 'merge')) {
     const r = await guard(`merge PR #${a.pr}`, () => deps.merge(a.pr));
     if (r?.merged) merged.push(a.pr);
+    if (r?.merged && r.ruleChange) poLines.push(`Luật đã đổi: PR #${a.pr} ${r.ruleChange.title} (Opus duyệt) — xem #${RULE_REPORT_ISSUE}`);
   }
 
   // 5. Phiên cần mở. Dấu "đã mở" do PM trực đăng SAU khi create_session thành công (lệnh `confirm`, thay <SESSION_ID>);

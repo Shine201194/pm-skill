@@ -32,7 +32,7 @@ Phiên cố định ghi ở đầu #47 (`node scripts/pm-registry.mjs show`).
 |---|---|
 | Code (dev hoặc PM) | `pm-test: PASS` trên (head, `main` hiện tại) **và** ĐẠT trên head từ đúng người duyệt. `CHANGES_REQUESTED` của dev không chặn |
 | Chỉ tài liệu/asset (`docs/`, `public/assets/`, `*.md` không phải file luật) | Merge luôn (không review AI) |
-| Đổi luật (`AGENTS.md`, `docs/PROCESS.md`, `docs/CODING_RULES.md`, `docs/DECISIONS.md`) | **Opus** ĐẠT **và PO chốt** (PR review `APPROVED` của `Shine201194` trên đúng head, hoặc nhãn `po-ok` do PO gắn; bình luận `/po-ok` không tính) |
+| Đổi luật (`AGENTS.md`, `docs/PROCESS.md`, `docs/CODING_RULES.md`, `docs/DECISIONS.md`) | **Chỉ cần Opus ĐẠT** (D-034, PO chốt 03/12; bỏ nhãn `po-ok`). Merge xong, `runMerge` tự đăng lên Issue **#104 📜 Rule Change Report** (PR, file luật, giờ Opus duyệt, link, cách hoàn tác) và báo cáo PM trực có dòng "Luật đã đổi: PR #N". PO không đồng ý → PM chat mở PR revert |
 | Đổi `package.json`/lockfile/`.npmrc` | Không tự test; PM kiểm tay |
 | Dev sửa `.github/` | Chặn |
 | `main` đổi sau khi test | Test lại trước merge |

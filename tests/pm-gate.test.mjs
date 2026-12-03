@@ -16,8 +16,6 @@ function fake({ main = 'main1', prs = [] }) {
     data[`${R}/pulls/${p.number}/files`] = (p.files ?? ['src/game/a.ts']).map((f) => (typeof f === 'string' ? { filename: f } : f));
     if (p.changedFiles !== undefined) data[`${R}/pulls/${p.number}`].changed_files = p.changedFiles;
     data[`${R}/issues/${p.number}/comments`] = p.comments ?? [];
-    data[`${R}/issues/${p.number}/events`] = p.events ?? [];
-    data[`${R}/commits/${p.headSha}`] = { commit: { committer: { date: p.headDate ?? iso(2) } } };
     if (p.labels) data[`${R}/pulls/${p.number}`].labels = p.labels.map((name) => ({ name }));
     for (const f of data[`${R}/pulls/${p.number}/files`]) Object.assign(f, p.stats ?? {});
     data[`${R}/pulls/${p.number}/reviews`] = p.reviews ?? [];
@@ -149,12 +147,13 @@ describe('file đổi tên: cổng phải tính cả tên cũ (Opus review #79, 
       if (from === 'docs/PROCESS.md') expect(r.actions[0]).toMatchObject({ action: 'review', reviewer: 'opus' }); // đổi luật cần Opus + PO
     });
   }
-  it('đổi tên khỏi PROCESS.md vẫn bị coi là đổi luật: cần Opus ĐẠT + PO chốt, không merge', async () => {
+  it('đổi tên khỏi PROCESS.md vẫn bị coi là đổi luật: cần Opus (Sonnet không đủ), merge kèm ruleChange', async () => {
+    const sonnet = botC('<!-- pm-reviewer: sonnet -->\n<!-- pm-verdict: PASS sha=h60 -->', 1);
+    const w1 = fake({ prs: [renamed('docs/PROCESS.md', 'docs/old.md', { comments: [sonnet] })] });
+    expect((await runGate({ client: w1.client, now: NOW })).actions).toEqual([expect.objectContaining({ pr: 60, action: 'review', reviewer: 'opus' })]);
     const opus = botC('<!-- pm-reviewer: opus -->\n<!-- pm-verdict: PASS sha=h60 -->', 1);
-    const w = fake({ prs: [renamed('docs/PROCESS.md', 'docs/old.md', { comments: [opus] })] });
-    const r = await runGate({ client: w.client, now: NOW });
-    expect(r.actions).toEqual([]);
-    expect(r.waiting[0].reason).toMatch(/đổi luật.*PO chốt/);
+    const w2 = fake({ prs: [renamed('docs/PROCESS.md', 'docs/old.md', { comments: [opus] })] });
+    expect((await runGate({ client: w2.client, now: NOW })).actions).toEqual([expect.objectContaining({ pr: 60, action: 'merge', reason: expect.stringMatching(/đổi luật/) })]);
   });
   it('danh sách file đọc được ít hơn changed_files → wait, không đoán', async () => {
     const w = fake({ prs: [{ number: 61, author: 'Lycat0202', headRef: 'x', headSha: 'h61', files: ['docs/a.md'], changedFiles: 400 }] });
@@ -174,12 +173,30 @@ describe('D-030: effort, takeover, dấu giao việc, PO chốt bằng nhãn', (
       expect.objectContaining({ pr: 71, action: 'review', reviewer: 'opus', effort: 'high', head: 'h71' }),
     ]);
   });
-  it('PR đổi luật: nhãn po-ok do PO gắn sau commit cuối + Opus ĐẠT → merge', async () => {
+  it('PR đổi luật: Opus ĐẠT → merge (D-034, không cần po-ok)', async () => {
     const opus = botC('<!-- pm-reviewer: opus -->\n<!-- pm-verdict: PASS sha=h72 -->', 1);
-    const ev = [{ event: 'labeled', label: { name: 'po-ok' }, actor: { login: 'Shine201194' }, created_at: iso(0.5) }];
-    const w = fake({ prs: [{ number: 72, author: 'Shine201194', headRef: 'claude/72-x', headSha: 'h72', files: ['docs/PROCESS.md'], comments: [opus], events: ev, headDate: iso(2) }] });
+    const w = fake({ prs: [{ number: 72, author: 'Shine201194', headRef: 'claude/72-x', headSha: 'h72', files: ['docs/PROCESS.md'], comments: [opus] }] });
     const r = await runGate({ client: w.client, now: NOW });
     expect(r.actions).toEqual([expect.objectContaining({ pr: 72, action: 'merge' })]);
+  });
+  it('runMerge PR đổi luật: merge rồi đăng lên Rule Change Report (#104)', async () => {
+    const opus = botC('<!-- pm-reviewer: opus -->\n<!-- pm-verdict: PASS sha=h72 -->', 1);
+    const w = fake({ prs: [{ number: 72, title: 'docs(luật): đổi X', author: 'Shine201194', headRef: 'claude/72-x', headSha: 'h72', files: ['docs/PROCESS.md', 'docs/notes.md'], comments: [opus] }] });
+    const r = await runMerge({ client: w.client, number: 72, now: NOW });
+    expect(r).toMatchObject({ merged: true, ruleChange: { title: 'docs(luật): đổi X', files: ['docs/PROCESS.md'] } });
+    const rep = w.writes.find((x) => x[0] === 'POST' && x[1] === `${R}/issues/104/comments`);
+    expect(rep[2]).toMatch(/PR #72/);
+    expect(rep[2]).toMatch(/docs\/PROCESS\.md/);
+    expect(rep[2]).toMatch(/Opus ĐẠT lúc/);
+    expect(rep[2]).toMatch(/hoàn tác/i);
+    expect(rep[2]).not.toMatch(/docs\/notes\.md/);
+  });
+  it('runMerge PR thường: không đăng Report', async () => {
+    const w = fake({ prs: [{ number: 31, author: 'Shine201194', headRef: 'claude/31-x', headSha: 'h31', files: ['docs/notes.md'], comments: [] }] });
+    const r = await runMerge({ client: w.client, number: 31, now: NOW });
+    expect(r.merged).toBe(true);
+    expect(r.ruleChange).toBeUndefined();
+    expect(w.writes.some((x) => x[1] === `${R}/issues/104/comments`)).toBe(false);
   });
   it('runTakeover: gắn pm-viec + bình luận khi decideGate vẫn trả takeover', async () => {
     const fail = (h, ago) => botC(`<!-- pm-reviewer: sonnet -->\n<!-- pm-verdict: FAIL sha=${h} -->`, ago);

@@ -260,61 +260,34 @@ describe('decideGate: merge (D-030: test PASS + AI duyệt ĐẠT, bỏ dev appr
   });
 });
 
-describe('decideGate: PR đổi luật cần Opus ĐẠT + PO chốt (D-030)', () => {
+describe('decideGate: PR đổi luật chỉ cần Opus ĐẠT (D-034)', () => {
   const RULE = ['docs/PROCESS.md'];
   const opusOk = [verdict('PASS', { opus: true })];
   const rulePr = (o = {}) => pmPr({ files: RULE, comments: opusOk, ...o });
-  const poReview = (state = 'APPROVED', commit = HEAD, login = 'Shine201194') => ({ user: { login }, state, commit_id: commit, submitted_at: at(0.5) });
-  const label = (event, name = 'po-ok', login = 'Shine201194', ago = 0.2) => ({ event, label: { name }, actor: { login }, created_at: at(ago) });
-  const HEAD_AT = at(2);
 
   it('chỉ tài liệu luật: chưa Opus → review Opus (không cần test)', () => {
     expect(decideGate(pmPr({ files: RULE }), ctx())).toMatchObject({ action: 'review', reviewer: 'opus' });
   });
-  it('Opus ĐẠT mà thiếu PO chốt → wait, không merge', () => {
-    expect(decideGate(rulePr(), ctx())).toMatchObject({ action: 'wait', reason: expect.stringMatching(/PO chốt/) });
+  it('Opus ĐẠT → merge ngay, không chờ PO, đánh dấu ruleChange', () => {
+    expect(decideGate(rulePr(), ctx())).toMatchObject({ action: 'merge', ruleChange: true, reason: expect.stringMatching(/Opus ĐẠT.*D-034/) });
   });
-  it('PO chốt bằng PR review APPROVED trên đúng head → merge', () => {
-    expect(decideGate(rulePr({ reviews: [poReview()] }), ctx())).toMatchObject({ action: 'merge' });
+  it('Sonnet ĐẠT không đủ cho PR đổi luật', () => {
+    expect(decideGate(pmPr({ files: RULE, comments: [verdict('PASS')] }), ctx())).toMatchObject({ action: 'review', reviewer: 'opus' });
   });
-  it('PR review APPROVED của PO trên commit cũ không tính', () => {
-    expect(decideGate(rulePr({ reviews: [poReview('APPROVED', 'older')] }), ctx())).toMatchObject({ action: 'wait' });
+  it('Opus CẦN SỬA → chờ, không merge', () => {
+    expect(decideGate(pmPr({ files: RULE, comments: [verdict('FAIL', { opus: true })] }), ctx()).action).toBe('wait');
   });
-  it('PO approve rồi CHANGES_REQUESTED: review mới nhất thắng → wait', () => {
-    expect(decideGate(rulePr({ reviews: [poReview(), poReview('CHANGES_REQUESTED')] }), ctx()).action).toBe('wait');
+  it('PR dev đổi luật: Opus ĐẠT → merge; dev approve không thay Opus', () => {
+    expect(decideGate(devPr({ files: RULE, comments: opusOk }), ctx())).toMatchObject({ action: 'merge', ruleChange: true });
+    expect(decideGate(devPr({ files: RULE, comments: [], reviews: [review('Lycat0202', 'APPROVED')] }), ctx())).toMatchObject({ action: 'review', reviewer: 'opus' });
   });
-  it('dev (không phải PO) approve không phải PO chốt', () => {
-    expect(decideGate(rulePr({ reviews: [poReview('APPROVED', HEAD, 'Lycat0202'), poReview('APPROVED', HEAD, 'luthecat0202')] }), ctx()).action).toBe('wait');
-  });
-  it('PO chốt bằng nhãn po-ok do PO gắn sau commit cuối → merge', () => {
-    expect(decideGate(rulePr({ headCommittedAt: HEAD_AT, labelEvents: [label('labeled')] }), ctx())).toMatchObject({ action: 'merge' });
-  });
-  it('nhãn po-ok gắn TRƯỚC commit cuối (đã push thêm) không tính', () => {
-    expect(decideGate(rulePr({ headCommittedAt: at(0.1), labelEvents: [label('labeled', 'po-ok', 'Shine201194', 3)] }), ctx()).action).toBe('wait');
-  });
-  it('nhãn po-ok bị gỡ sau đó, hoặc không rõ giờ commit, hoặc nhãn khác → không tính', () => {
-    expect(decideGate(rulePr({ headCommittedAt: HEAD_AT, labelEvents: [label('labeled', 'po-ok', 'Shine201194', 1), label('unlabeled', 'po-ok', 'Shine201194', 0.5)] }), ctx()).action).toBe('wait');
-    expect(decideGate(rulePr({ labelEvents: [label('labeled')] }), ctx()).action).toBe('wait');
-    expect(decideGate(rulePr({ headCommittedAt: HEAD_AT, labelEvents: [label('labeled', 'other')] }), ctx()).action).toBe('wait');
-  });
-  it('nhãn po-ok do người khác gắn không tính', () => {
-    expect(decideGate(rulePr({ headCommittedAt: HEAD_AT, labelEvents: [label('labeled', 'po-ok', 'Lycat0202')] }), ctx()).action).toBe('wait');
-  });
-  it('bình luận /po-ok không tính (phiên cloud cùng tài khoản)', () => {
-    expect(decideGate(rulePr({ comments: [...opusOk, pmC('/po-ok')] }), ctx()).action).toBe('wait');
-  });
-  it('Sonnet ĐẠT không đủ cho PR đổi luật dù có PO chốt', () => {
-    const r = decideGate(pmPr({ files: RULE, comments: [verdict('PASS')], reviews: [poReview()] }), ctx());
-    expect(r).toMatchObject({ action: 'review', reviewer: 'opus' });
-  });
-  it('PR dev đổi luật: cùng luật (Opus + PO), dev approve không thay thế', () => {
-    const r = decideGate(devPr({ files: RULE, comments: opusOk, reviews: [review('Lycat0202', 'APPROVED')] }), ctx());
-    expect(r).toMatchObject({ action: 'wait', reason: expect.stringMatching(/PO chốt/) });
-  });
-  it('PR đổi luật kèm code: cần test PASS, Opus ĐẠT và PO chốt', () => {
+  it('PR đổi luật kèm code: cần test PASS rồi mới merge', () => {
     const files = ['docs/PROCESS.md', 'scripts/a.mjs'];
-    expect(decideGate(pmPr({ files, comments: opusOk, reviews: [poReview()] }), ctx())).toMatchObject({ action: 'test' });
-    expect(decideGate(pmPr({ files, comments: [testPass(), ...opusOk], reviews: [poReview()] }), ctx())).toMatchObject({ action: 'merge' });
+    expect(decideGate(pmPr({ files, comments: opusOk }), ctx())).toMatchObject({ action: 'test' });
+    expect(decideGate(pmPr({ files, comments: [testPass(), ...opusOk] }), ctx())).toMatchObject({ action: 'merge', ruleChange: true });
+  });
+  it('PR không đổi luật: không có ruleChange', () => {
+    expect(decideGate(pmPr({ files: ['docs/notes.md'] }), ctx()).ruleChange).toBeUndefined();
   });
 });
 
