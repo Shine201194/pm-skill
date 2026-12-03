@@ -186,7 +186,8 @@ export function decideGate(pr, ctx) {
   const reviewer = touchesRules || escalated ? 'opus' : pickReviewer(files, { isPmPr: pmPr });
   const satisfied = (v) => v.reviewer === 'opus' || (reviewer === 'sonnet' && !v.needsOpus);
   const last = latest(verdicts.filter((v) => v.sha === head && satisfied(v)));
-  const dispatchedAt = hasMarker(pr.comments, `<!-- pm-review-dispatch sha=${head} `);
+  // Dấu chống mở trùng chỉ tính cho đúng người duyệt cần: Sonnet xong rồi nâng lên Opus thì mở Opus ngay (PR #103).
+  const dispatchedAt = hasMarker(pr.comments, `<!-- pm-review-dispatch sha=${head} reviewer=${reviewer} `);
   const wantsReview = !last || lastAsk > (lastAny?.at ?? -Infinity);
   if (wantsReview) {
     // Mỗi PR mỗi nhịp tối đa một lượt: đã mở phiên cho head này gần đây (và chưa có /review mới hơn) thì chờ.

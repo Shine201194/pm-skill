@@ -206,6 +206,11 @@ describe('decideGate: review', () => {
     const at100 = pmC(`<!-- pm-review-dispatch sha=${HEAD} reviewer=opus -->`, 100 / 60);
     expect(decideGate(devPr({ files: ['src/core/a.ts'], comments: [testPass(), at100] }), ctx()).action).toBe('review');
   });
+  it('Sonnet ĐẠT kèm pm-needs-opus ngay sau khi mở phiên Sonnet → mở phiên Opus luôn, không chờ 90 phút (PR #103)', () => {
+    const mark = pmC(`<!-- pm-review-dispatch sha=${HEAD} reviewer=sonnet -->`, 0.5);
+    const r = decideGate(devPr({ files: ['src/game/a.ts'], comments: [testPass(), mark, verdict('PASS', { needsOpus: true })] }), ctx());
+    expect(r).toMatchObject({ action: 'review', reviewer: 'opus' });
+  });
   it('/review mới hơn dấu mở phiên → review lại ngay', () => {
     const comments = [testPass(), pmC(`<!-- pm-review-dispatch sha=${HEAD} reviewer=sonnet -->`, 0.5), c('luthecat0202', '/review', 0.2)];
     expect(decideGate(devPr({ files: ['src/game/a.ts'], comments }), ctx())).toMatchObject({ action: 'review' });
