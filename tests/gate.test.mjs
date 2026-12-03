@@ -314,6 +314,12 @@ describe('decideGate: cổng chấm hình ảnh (D-035)', () => {
     expect(decideGate(devPr({ files: ['src/game/ui/topHud.ts'], comments: [testPass(), verdict('PASS', { opus: true })] }), ctx()).action).toBe('merge');
     expect(decideGate(devPr({ files: ['public/assets/x.png'], comments: [verdict('PASS', { opus: true })] }), ctx()).action).toBe('merge');
   });
+  it('chỉ asset nhỏ (icon-, crop-) → Sonnet chấm hình ảnh; lẫn asset lớn hoặc màn hình → Opus (phương án B)', () => {
+    expect(decideGate(devPr({ files: ['public/assets/icon-coin.png', 'public/assets/crop-carrot-stage1.png'] }), ctx())).toMatchObject({ action: 'review', reviewer: 'sonnet', visual: true });
+    expect(decideGate(devPr({ files: ['public/assets/icon-coin.png'], comments: [verdict('PASS')] }), ctx()).action).toBe('merge');
+    expect(decideGate(devPr({ files: ['public/assets/icon-coin.png', 'public/assets/garden-bg.png'] }), ctx())).toMatchObject({ reviewer: 'opus', visual: true });
+    expect(decideGate(devPr({ files: ['public/assets/icon-coin.png', 'src/game/ui/topHud.ts'], comments: [testPass()] }), ctx())).toMatchObject({ reviewer: 'opus', visual: true });
+  });
   it('PR code không đụng màn hình (src/game/a.ts, src/core) không bị gắn visual', () => {
     expect(decideGate(devPr({ files: ['src/game/a.ts'], comments: [testPass()] }), ctx()).visual).toBeUndefined();
   });
