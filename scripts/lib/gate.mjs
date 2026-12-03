@@ -24,6 +24,8 @@ export const PROTECTED = /^\.github\//;
 export const DEPS_PATHS = /^(package\.json|package-lock\.json|npm-shrinkwrap\.json|\.npmrc)$/;
 // Định nghĩa docs-only (như ci.yml cũ, đã xóa, D-031): MỌI file phải khớp thì mới được bỏ qua test và review (Opus review #79).
 export const DOCS_PATHS = /^(docs\/|public\/assets\/)|\.md$/;
+// D-035 (PO 03/12): PR đổi hình ảnh hoặc màn hình game phải được Opus chấm cạnh concept (≥ 90%) trước khi merge.
+export const VISUAL_PATHS = /^(public\/assets\/(?!.*\.md$)|src\/game\/(scenes|ui|field)\/)/;
 
 /** Chọn người duyệt AI (D-030): Opus cho core/scripts/package/luật hoặc PR của PM; Sonnet cho phần còn lại. */
 export const pickReviewer = (files, { isPmPr = false } = {}) => (isPmPr || (files ?? []).some((f) => !SONNET_PATHS.test(f) || RULE_PATHS.test(f) || OPUS_RULE_PATHS.test(f)) ? 'opus' : 'sonnet');
@@ -120,6 +122,7 @@ export function decideGate(pr, ctx) {
   const docsOnly = files.length > 0 && files.every((f) => DOCS_PATHS.test(f) && !CODE_PATHS.test(f));
   const touchesCode = !docsOnly; // mọi thứ không phải tài liệu/asset đi luồng test → review → merge
   const touchesRules = files.some((f) => RULE_PATHS.test(f));
+  const touchesVisual = files.some((f) => VISUAL_PATHS.test(f));
   const { tests, verdicts, askPo } = parseMarkers(pr.comments);
 
   if (pr.draft) return wait('draft');
@@ -156,7 +159,7 @@ export function decideGate(pr, ctx) {
   }
 
   // Chỉ tài liệu/asset và không đổi luật: không test, không review AI (D-017).
-  if (!touchesCode && !touchesRules) return { action: 'merge', reason: 'PR chỉ có tài liệu/asset (D-017)' };
+  if (!touchesCode && !touchesRules && !touchesVisual) return { action: 'merge', reason: 'PR chỉ có tài liệu (D-017)' };
 
   // D-030: CHANGES_REQUESTED của dev KHÔNG chặn merge (Opus đọc làm tham khảo); không còn dev approve / 12 giờ.
   const forHead = tests.filter((t) => t.sha === head);
@@ -183,7 +186,7 @@ export function decideGate(pr, ctx) {
   // Người duyệt bắt buộc (D-032, PO 03/12): PR của PM (Sonnet hay Opus viết) → Opus duyệt; PR dev → Sonnet, phần khó/quan trọng
   // (core, scripts, package, file luật, file cấu hình), PR dev bị PM nhận lại, hoặc Sonnet ghi "cần Opus" → Opus.
   const escalated = verdicts.some((v) => v.sha === head && v.needsOpus) || (taken && failShas.size >= MAX_FAILS);
-  const reviewer = touchesRules || escalated ? 'opus' : pickReviewer(files, { isPmPr: pmPr });
+  const reviewer = touchesRules || touchesVisual || escalated ? 'opus' : pickReviewer(files, { isPmPr: pmPr });
   const satisfied = (v) => v.reviewer === 'opus' || (reviewer === 'sonnet' && !v.needsOpus);
   const last = latest(verdicts.filter((v) => v.sha === head && satisfied(v)));
   // Dấu chống mở trùng chỉ tính cho đúng người duyệt cần: Sonnet xong rồi nâng lên Opus thì mở Opus ngay (PR #103).
@@ -192,7 +195,7 @@ export function decideGate(pr, ctx) {
   if (wantsReview) {
     // Mỗi PR mỗi nhịp tối đa một lượt: đã mở phiên cho head này gần đây (và chưa có /review mới hơn) thì chờ.
     if (dispatchedAt > -Infinity && ctx.now.getTime() - dispatchedAt < REVIEW_DISPATCH_MINUTES * 60000 && lastAsk <= dispatchedAt) return wait('phiên review đã mở cho head này (đang chạy), chờ verdict');
-    return { action: 'review', reviewer, reason: !last ? `chưa có verdict ${reviewer === 'opus' ? 'Opus ' : ''}cho head` : '/review mới hơn verdict cuối' };
+    return { action: 'review', reviewer, ...(touchesVisual ? { visual: true } : {}), reason: !last ? `chưa có verdict ${reviewer === 'opus' ? 'Opus ' : ''}cho head` : '/review mới hơn verdict cuối' };
   }
   if (last.result === 'FAIL') return wait('review CẦN SỬA (verdict FAIL): chờ tác giả sửa và push');
 

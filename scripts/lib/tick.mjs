@@ -61,7 +61,7 @@ export async function runTick({ now = new Date(), deps }) {
   const SID = '<SESSION_ID>';
   for (const a of gate.actions.filter((x) => x.action === 'review' && !merged.includes(x.pr))) {
     sessions.push({
-      type: 'review', pr: a.pr, head: a.head, model: a.reviewer, effort: a.effort, title: `PM review ${MODEL_NAME[a.reviewer]}: PR #${a.pr}`, prompt: 'review',
+      type: 'review', pr: a.pr, head: a.head, model: a.reviewer, effort: a.effort, title: `PM review ${MODEL_NAME[a.reviewer]}${a.visual ? ' (hình ảnh)' : ''}: PR #${a.pr}`, prompt: a.visual ? 'review-visual' : 'review',
       confirm: `node scripts/pm-opened.mjs review --pr ${a.pr} --head ${a.head} --reviewer ${a.reviewer} --session ${SID}`,
     });
   }

@@ -104,6 +104,11 @@ describe('runTick: mở phiên (sessions_to_open), không mở trùng', () => {
     expect(out.po_lines).toContain('Luật đã đổi: PR #9 X (Opus duyệt) — xem #104');
     expect(out.po_lines).toContain('Lỗi hệ thống: không đăng được PR #9 lên #104 (HTTP 502) — PM chat đăng tay');
   });
+  it('review hình ảnh → phiên Opus prompt review-visual, title ghi (hình ảnh)', async () => {
+    const w = world({ gates: [emptyGate([act(5, 'review', { reviewer: 'opus', effort: 'high', head: 'h5', visual: true })])] });
+    const out = await runTick({ now: AT_45, deps: w.deps });
+    expect(out.sessions_to_open[0]).toMatchObject({ type: 'review', pr: 5, model: 'opus', prompt: 'review-visual', title: 'PM review Opus (hình ảnh): PR #5' });
+  });
   it('PR vừa merge trong nhịp này không còn được mở phiên review', async () => {
     const w = world({ gates: [emptyGate([act(7, 'review', { reviewer: 'opus', effort: 'low', head: 'h7' }), act(8, 'merge')])] });
     const out = await runTick({ now: AT_45, deps: w.deps });

@@ -31,7 +31,8 @@ Phiên cố định ghi ở đầu #47 (`node scripts/pm-registry.mjs show`).
 | PR | Điều kiện |
 |---|---|
 | Code (dev hoặc PM) | `pm-test: PASS` trên (head, `main` hiện tại) **và** ĐẠT trên head từ đúng người duyệt. `CHANGES_REQUESTED` của dev không chặn |
-| Chỉ tài liệu/asset (`docs/`, `public/assets/`, `*.md` không phải file luật) | Merge luôn (không review AI) |
+| Chỉ tài liệu (`docs/`, `*.md` không phải file luật) | Merge luôn (không review AI) |
+| Ảnh trong `public/assets/` hoặc màn hình `src/game/scenes|ui|field/` | **Opus chấm hình ảnh cạnh concept ≥ 90%** (D-035; Sonnet không đủ); có code thì cần `pm-test: PASS` |
 | Đổi luật (`AGENTS.md`, `docs/PROCESS.md`, `docs/CODING_RULES.md`, `docs/DECISIONS.md`) | **Chỉ cần Opus ĐẠT** (D-034, PO chốt 03/12; bỏ nhãn `po-ok`). Merge xong, `runMerge` tự đăng lên Issue **#104 📜 Rule Change Report** (PR, file luật, giờ Opus duyệt, link, cách hoàn tác) và báo cáo PM trực có dòng "Luật đã đổi: PR #N". PO không đồng ý → PM chat mở PR revert |
 | Đổi `package.json`/lockfile/`.npmrc` | Không tự test; PM kiểm tay |
 | Dev sửa `.github/` | Chặn |
@@ -55,6 +56,7 @@ Một lệnh trong `pm-skill`: `node scripts/pm-tick.mjs` = quét → test (≤ 
 | `prompt` | Repo (`source_url`) | Nội dung |
 |---|---|---|
 | `review` | happy-farm | Prompt **Review** |
+| `review-visual` | happy-farm | Prompt **Review hình ảnh** (D-035) |
 | `work` | happy-farm | Prompt **Phiên việc** (Issue #`issue`) |
 | `takeover` | happy-farm | Prompt **Nhận lại PR** (PR #`pr`) |
 | `sprint` | happy-farm | Prompt **Mốc sprint** |
@@ -76,6 +78,10 @@ Chung: ký "— PM (Claude)"; không push `main`, không thêm dependency, khôn
 **Review** (title `PM review Opus|Sonnet: PR #<n>`):
 ```
 Review PR #<n> của "Vườn Nhỏ". Đọc AGENTS.md, docs/CODING_RULES.md, docs/LESSONS.md, Issue và PR; checkout nhánh, chạy npm run check. CHỈ chặn merge (FAIL) khi có lỗi TÁI HIỆN ĐƯỢC trong phạm vi Issue (nêu cách tái hiện); góp ý khác ghi "Nên sửa", không chặn. Phát hiện bảo mật: nêu rõ, FAIL, và thêm dòng <!-- pm-security sha=<head> --> vào khối dấu. Đăng MỘT bình luận verdict, cuối bình luận là khối dấu, mỗi dấu một dòng riêng: <!-- pm-verdict: PASS|FAIL sha=<head> --> và <!-- pm-reviewer: opus|sonnet --> (đúng model của bạn); Sonnet thấy cần Opus thì thêm <!-- pm-needs-opus -->. Không gửi PR review APPROVED/CHANGES_REQUESTED, không push, không merge. Xong thì dừng.
+```
+**Review hình ảnh** (Opus, D-035; title `PM review Opus (hình ảnh): PR #<n>`) — PR đụng ảnh trong `public/assets/` hoặc `src/game/scenes|ui|field/`:
+```
+Review PR #<n> của "Vườn Nhỏ" — CHẤM HÌNH ẢNH so với concept (D-033, D-035). Đọc AGENTS.md, docs/design/UI_STYLE.md, docs/ART.md, Issue và PR; checkout nhánh, npm ci, npm run check (đã gồm build), chạy vite preview, chụp bằng Playwright (deviceScaleFactor 1) các màn hình PR đụng tới ở 390×844 và 1366×768; với asset rời thì ghép asset lên nền/khung tương ứng. Đặt cạnh docs/design/concept/concept-v1.webp (đúng màn), XEM ẢNH và chấm từng hạng mục: bố cục/tỉ lệ, chất liệu và màu, độ bóng/viền/ánh sáng, độ chi tiết, chữ/icon, đồng bộ với asset đã có. Điểm tổng < 90% → FAIL, nêu cụ thể cần sửa gì ở đâu. Kiểm thêm: nền trong suốt, đúng cỡ pixel ASSETS.md, không chữ trong ảnh, không kim cương. Lỗi code tái hiện được cũng FAIL. Đăng MỘT bình luận verdict có điểm từng hạng mục, mô tả bằng lời những gì thấy trên ảnh chụp so với concept (KHÔNG push ảnh hay file nào lên repo); cuối là khối dấu, mỗi dấu một dòng: <!-- pm-verdict: PASS|FAIL sha=<head> --> và <!-- pm-reviewer: opus -->. Bảo mật: như prompt Review. Không push, không merge. Xong thì dừng.
 ```
 **Phiên việc** (Sonnet, tối đa 3 cùng lúc; title `PM #<n>: <tiêu đề>`):
 ```

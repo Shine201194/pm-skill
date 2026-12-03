@@ -207,6 +207,11 @@ describe('D-030: effort, takeover, dấu giao việc, đổi luật (D-034)', ()
     expect(r.ruleChange).toBeUndefined();
     expect(w.writes.some((x) => x[1] === `${R}/issues/104/comments`)).toBe(false);
   });
+  it('review hình ảnh luôn effort high (D-035)', async () => {
+    const pr = { number: 80, author: 'Lycat0202', headRef: 'l/80-x', headSha: 'h80', files: ['src/game/ui/topHud.ts'], stats: { additions: 5, deletions: 2 }, comments: [passTest('h80')] };
+    const r = await runGate({ client: fake({ prs: [pr] }).client, now: NOW });
+    expect(r.actions).toEqual([expect.objectContaining({ pr: 80, action: 'review', reviewer: 'opus', visual: true, effort: 'high' })]);
+  });
   it('runTakeover: gắn pm-viec + bình luận khi decideGate vẫn trả takeover', async () => {
     const fail = (h, ago) => botC(`<!-- pm-reviewer: sonnet -->\n<!-- pm-verdict: FAIL sha=${h} -->`, ago);
     const pr = { number: 73, author: 'Lycat0202', headRef: 'l/73-x', headSha: 'h73', files: ['src/game/a.ts'], comments: [passTest('h73'), fail('a', 9), fail('b', 6), fail('h73', 3)] };
