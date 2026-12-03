@@ -141,9 +141,15 @@ describe('pickReviewer / reviewEffort (D-030, hàm thuần)', () => {
     expect(reviewEffort([f('src/a.ts', 60), f('tests/a.test.ts', 500), f('public/assets/a.png', 900)], 'opus')).toBe('low');
     expect(reviewEffort([f('src/a.ts', 60)], 'sonnet')).toBe('medium');
     expect(reviewEffort([f('src/a.ts', 99)], 'opus')).toBe('low');
-    expect(reviewEffort([f('src/a.ts', 100)], 'opus')).toBe('high');
     expect(reviewEffort([f('src/a.ts', 100)], 'sonnet')).toBe('high');
-    expect(reviewEffort(undefined, 'opus')).toBe('high');
+  });
+  it('PO 03/12: Opus luôn low (PR lớn, thiếu số dòng, chấm hình ảnh); Sonnet chấm hình ảnh vẫn high', () => {
+    const f = (filename, n) => ({ filename, additions: n, deletions: 0 });
+    expect(reviewEffort([f('src/a.ts', 100)], 'opus')).toBe('low');
+    expect(reviewEffort(undefined, 'opus')).toBe('low');
+    expect(reviewEffort([f('src/a.ts', 10)], 'opus', true)).toBe('low');
+    expect(reviewEffort([f('src/a.ts', 10)], 'sonnet', true)).toBe('high');
+    expect(reviewEffort(undefined, 'sonnet')).toBe('high');
   });
 });
 

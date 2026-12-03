@@ -170,7 +170,7 @@ describe('D-030: effort, takeover, dấu giao việc, đổi luật (D-034)', ()
     const r = await runGate({ client: fake({ prs: [small, big] }).client, now: NOW });
     expect(r.actions).toEqual([
       expect.objectContaining({ pr: 70, action: 'review', reviewer: 'sonnet', effort: 'medium', head: 'h70' }),
-      expect.objectContaining({ pr: 71, action: 'review', reviewer: 'opus', effort: 'high', head: 'h71' }),
+      expect.objectContaining({ pr: 71, action: 'review', reviewer: 'opus', effort: 'low', head: 'h71' }),
     ]);
   });
   it('PR đổi luật: Opus ĐẠT → merge (D-034, không cần po-ok)', async () => {
@@ -207,10 +207,10 @@ describe('D-030: effort, takeover, dấu giao việc, đổi luật (D-034)', ()
     expect(r.ruleChange).toBeUndefined();
     expect(w.writes.some((x) => x[1] === `${R}/issues/104/comments`)).toBe(false);
   });
-  it('review hình ảnh luôn effort high (D-035)', async () => {
+  it('review hình ảnh Opus: effort low (PO 03/12, trước đây high theo D-035)', async () => {
     const pr = { number: 80, author: 'Lycat0202', headRef: 'l/80-x', headSha: 'h80', files: ['src/game/ui/topHud.ts'], stats: { additions: 5, deletions: 2 }, comments: [passTest('h80')] };
     const r = await runGate({ client: fake({ prs: [pr] }).client, now: NOW });
-    expect(r.actions).toEqual([expect.objectContaining({ pr: 80, action: 'review', reviewer: 'opus', visual: true, effort: 'high' })]);
+    expect(r.actions).toEqual([expect.objectContaining({ pr: 80, action: 'review', reviewer: 'opus', visual: true, effort: 'low' })]);
   });
   it('runTakeover: gắn pm-viec + bình luận khi decideGate vẫn trả takeover', async () => {
     const fail = (h, ago) => botC(`<!-- pm-reviewer: sonnet -->\n<!-- pm-verdict: FAIL sha=${h} -->`, ago);

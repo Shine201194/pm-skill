@@ -34,7 +34,9 @@ export const pickReviewer = (files, { isPmPr = false } = {}) => (isPmPr || (file
 
 const TEST_OR_ASSET = /^(tests\/|public\/assets\/)|\.(test|spec)\.[cm]?[jt]sx?$/;
 /** Effort cho phiên review. `stats`: [{filename, additions, deletions}]. PR nhỏ: Opus `low`, Sonnet `medium`; PR lớn (hoặc không rõ): `high`. */
-export function reviewEffort(stats, reviewer) {
+export function reviewEffort(stats, reviewer, visual = false) {
+  if (reviewer === 'opus') return 'low'; // PO 03/12: mọi review Opus chạy low để tiết kiệm hạn mức
+  if (visual) return 'high';
   if (!Array.isArray(stats) || !stats.length) return 'high';
   const lines = stats.filter((f) => !TEST_OR_ASSET.test(String(f.filename))).reduce((n, f) => n + (f.additions ?? 0) + (f.deletions ?? 0), 0);
   if (lines >= SMALL_PR_LINES) return 'high';
