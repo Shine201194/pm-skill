@@ -1,0 +1,26 @@
+#!/usr/bin/env node
+// Một lệnh duy nhất của PM trực mỗi nhịp 30 phút (D-031, D-032):
+//   node scripts/pm-tick.mjs
+// quét → test (≤ 2 PR) → merge → nhắc hạn (mỗi giờ) → tổng kết (khi qua 00:00, một lần/ngày) → JSON
+//   {ok, report, po_lines, sessions_to_open[], archive[], merged[], tested[]}
+// PM trực chỉ: in nguyên văn `report` (rỗng thì không in); mở từng phiên trong `sessions_to_open` đúng model/prompt
+// trong docs/PM.md rồi chạy `confirm` của mục đó; với mỗi mục `archive`: get_session, xong thì archive_session rồi `confirm`.
+// Lỗi: stderr "pm-tick: LỖI: ...", stdout {"ok":false,"error":...}, mã thoát 1 → PM trực in "Lỗi hệ thống: <error>".
+import { cliMain, isMain } from './lib/cli.mjs';
+import { GAME_DIR } from './lib/paths.mjs';
+import { createClient } from './lib/gh.mjs';
+import { runTick } from './lib/tick.mjs';
+import { realDeps } from './lib/tick-deps.mjs';
+import { runDaily } from './pm-daily.mjs';
+import { runDeadlines } from './pm-deadlines.mjs';
+import { runRegistry } from './pm-registry.mjs';
+import { runScan } from './pm-scan.mjs';
+
+
+if (isMain(import.meta.url)) {
+  await cliMain('pm-tick', async () => {
+    const client = createClient();
+    const now = new Date();
+    return runTick({ now, deps: realDeps({ client, now, repoDir: GAME_DIR, mods: { runScan, runRegistry, runDeadlines, runDaily } }) });
+  });
+}

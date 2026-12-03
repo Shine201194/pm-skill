@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest';
+import { runOpened } from '../scripts/pm-opened.mjs';
+
+const R = 'repos/Shine201194/happy-farm';
+function fake() {
+  const posts = [];
+  return { posts, client: { post: async (path, body) => { posts.push([path, body]); return {}; } } };
+}
+
+describe('pm-opened: đăng dấu SAU khi mở/archive phiên thành công (D-032)', () => {
+  it('review: dấu trên PR (cổng không mở trùng) và trên #47 (để archive)', async () => {
+    const f = fake();
+    const r = await runOpened(['review', '--pr', '7', '--head', 'abc123', '--reviewer', 'opus', '--session', 'session_X'], { client: f.client });
+    expect(r).toMatchObject({ ok: true, action: 'review' });
+    expect(f.posts.map((p) => p[0])).toEqual([`${R}/issues/47/comments`, `${R}/issues/7/comments`]);
+    expect(f.posts[1][1]).toContain('\n<!-- pm-review-dispatch sha=abc123 reviewer=opus session=session_X -->\n— PM (Claude)');
+    expect(f.posts[0][1]).toContain('<!-- pm-session-open review pr=7 sha=abc123 session=session_X -->');
+  });
+  it('sprint và archived: chỉ đăng lên #47', async () => {
+    const f = fake();
+    await runOpened(['sprint', '--sprint', 'S1', '--session', 'session_Y'], { client: f.client });
+    await runOpened(['archived', '--session', 'session_Y'], { client: f.client });
+    expect(f.posts.map((p) => p[0])).toEqual([`${R}/issues/47/comments`, `${R}/issues/47/comments`]);
+    expect(f.posts[0][1]).toContain('<!-- pm-session-open sprint S1 session=session_Y -->');
+    expect(f.posts[1][1]).toContain('<!-- pm-archived session=session_Y -->');
+  });
+  it('thiếu/sai tham số hoặc còn chữ <SESSION_ID> → lỗi, không đăng gì', async () => {
+    const f = fake();
+    await expect(runOpened(['review', '--pr', '7', '--head', 'abc', '--reviewer', 'opus', '--session', '<SESSION_ID>'], { client: f.client })).rejects.toThrow();
+    await expect(runOpened(['sprint', '--session', 'session_Y'], { client: f.client })).rejects.toThrow();
+    await expect(runOpened(['bogus'], { client: f.client })).rejects.toThrow();
+    expect(f.posts).toEqual([]);
+  });
+});

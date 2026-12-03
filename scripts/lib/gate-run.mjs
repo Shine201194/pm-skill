@@ -1,0 +1,115 @@
+// Phần có I/O của cổng merge (Issue #78): đọc GitHub, chạy decideGate, thực thi merge / nhắc conflict.
+// Phần chạy test (worktree, npm, Playwright) nằm ở gate-test.mjs.
+import { PmError, REPO } from './gh.mjs';
+import { decideGate, reviewEffort, RULE_PATHS } from './gate.mjs';
+
+const R = `repos/${REPO}`;
+
+async function loadPr(client, p) {
+  const n = p.number;
+  const [detail, files, comments, reviews] = await Promise.all([
+    client.get(`${R}/pulls/${n}`),
+    client.getAll(`${R}/pulls/${n}/files`, { maxPages: 3, softCap: true }),
+    client.getAll(`${R}/issues/${n}/comments`, { maxPages: 5, softCap: true }),
+    client.getAll(`${R}/pulls/${n}/reviews`, { maxPages: 3, softCap: true }),
+  ]);
+  const names = [...new Set(files.flatMap((f) => [f.filename, f.previous_filename]).filter(Boolean).map(String))];
+  // Chỉ PR đổi luật mới cần biết PO chốt bằng nhãn `po-ok`: đọc sự kiện nhãn và giờ commit cuối (đỡ cuộc gọi thừa).
+  const head = detail?.head?.sha ?? p.head?.sha;
+  const rules = names.some((f) => RULE_PATHS.test(f));
+  const [labelEvents, headCommit] = rules
+    ? await Promise.all([client.getAll(`${R}/issues/${n}/events`, { maxPages: 3, softCap: true }), client.get(`${R}/commits/${head}`)])
+    : [[], null];
+  return {
+    labels: (detail?.labels ?? []).map((l) => (typeof l === 'string' ? l : l.name)),
+    fileStats: files.map((f) => ({ filename: f.filename, additions: f.additions ?? 0, deletions: f.deletions ?? 0 })),
+    labelEvents: labelEvents.filter((e) => e.event === 'labeled' || e.event === 'unlabeled'),
+    headCommittedAt: headCommit?.commit?.committer?.date,
+    number: n, title: detail?.title ?? p.title ?? '', author: detail?.user?.login ?? p.user?.login,
+    headRef: detail?.head?.ref ?? p.head?.ref, headSha: detail?.head?.sha ?? p.head?.sha, draft: Boolean(detail?.draft ?? p.draft),
+    mergeableState: detail?.mergeable_state ?? 'unknown', body: detail?.body ?? p.body ?? '', createdAt: detail?.created_at ?? p.created_at,
+    // File đổi tên: tính cả tên cũ, không thì chuyển `src/core/data/x.ts` thành `docs/x.md` sẽ lọt như tài liệu (Opus review #79).
+    files: names,
+    filesIncomplete: Number.isInteger(detail?.changed_files) && files.length < detail.changed_files,
+    comments, reviews,
+  };
+}
+
+/** Đọc `main` và mọi PR mở nhắm vào main (kèm file, bình luận, review). `only` = số PR cần đọc (mặc định tất cả). */
+export async function collectGateInput(client, { only } = {}) {
+  const [ref, open] = await Promise.all([client.get(`${R}/git/ref/heads/main`), client.getAll(`${R}/pulls?state=open`)]);
+  const mainSha = ref?.object?.sha;
+  if (!mainSha) throw new PmError('Không đọc được commit hiện tại của main');
+  const picked = open.filter((p) => (p.base?.ref ?? 'main') === 'main' && (only === undefined || p.number === only));
+  const prs = await Promise.all(picked.map((p) => loadPr(client, p)));
+  return { mainSha, prs };
+}
+
+/** In JSON: `actions` (trừ wait) cũ nhất trước, `waiting`. */
+export async function runGate({ client, now = new Date() }) {
+  const { mainSha, prs } = await collectGateInput(client);
+  const decided = prs.map((p) => ({ p, d: decideGate(p, { mainSha, now }) }));
+  decided.sort((a, b) => new Date(a.p.createdAt) - new Date(b.p.createdAt) || a.p.number - b.p.number);
+  const actions = decided.filter((x) => x.d.action !== 'wait').map(({ p, d }) => ({
+    pr: p.number, title: p.title, author: p.author, action: d.action, reason: d.reason, head: p.headSha, ...(d.reviewer ? { reviewer: d.reviewer, effort: reviewEffort(p.fileStats, d.reviewer) } : {}), ...(d.kind ? { kind: d.kind } : {}),
+  }));
+  const waiting = decided.filter((x) => x.d.action === 'wait').map(({ p, d }) => ({ pr: p.number, reason: d.reason }));
+  return { ok: true, main: mainSha, actions, waiting };
+}
+
+async function loadOne(client, number, now) {
+  const { mainSha, prs } = await collectGateInput(client, { only: number });
+  const pr = prs[0];
+  if (!pr) throw new PmError(`PR #${number} không có trong danh sách PR mở nhắm vào main`);
+  return { pr, mainSha, decision: decideGate(pr, { mainSha, now }) };
+}
+
+const linkedIssues = (body) => [...new Set([...String(body ?? '').matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?) #(\d+)/gi)].map((m) => Number(m[1])))];
+
+/** Kiểm lại điều kiện ngay trước khi merge; chỉ merge khi decideGate vẫn trả `merge`. */
+export async function runMerge({ client, number, now = new Date() }) {
+  const { pr, decision } = await loadOne(client, number, now);
+  if (decision.action !== 'merge') return { ok: true, merged: false, pr: number, action: decision.action, reason: decision.reason };
+  await client.put(`${R}/pulls/${number}/merge`, { merge_method: 'squash', sha: pr.headSha });
+  // Merge bằng token không chạy tự động "Closes #N" của GitHub: tự đóng Issue liên quan.
+  const closed = [];
+  for (const n of linkedIssues(pr.body)) {
+    try {
+      await client.patch(`${R}/issues/${n}`, { state: 'closed', state_reason: 'completed' });
+      closed.push(n);
+    } catch { /* Issue đã đóng hoặc không tồn tại: bỏ qua */ }
+  }
+  await client.post(`${R}/issues/${number}/comments`, `Cổng merge (phiên PM trực, D-030): ${decision.reason}. Đã squash merge.${closed.length ? ` Đã đóng ${closed.map((n) => `#${n}`).join(', ')}.` : ''}\n\n— PM (Claude)`);
+  return { ok: true, merged: true, pr: number, reason: decision.reason, closed };
+}
+
+const NUDGES = {
+  conflict: (pr) => `<!-- nudge-conflict sha=${pr.headSha} -->
+@${pr.author} PR này đang **conflict với \`main\`**. Hãy chạy \`git fetch origin && git merge origin/main\` trên branch của bạn, giải conflict, chạy lại \`npm run check\`, rồi push (không force-push). Kẹt thì bình luận trên PR kèm file bị conflict (PM trực đọc ở nhịp kế tiếp).\n\n— PM (Claude)`,
+  protected: (pr) => `<!-- nudge-protected sha=${pr.headSha} -->
+@${pr.author} PR của dev không được sửa \`.github/\` (D-010): cổng merge không tự merge được PR này. Hãy tách phần \`.github/\` ra khỏi PR (PM xử lý workflow trong phiên PM), rồi push.\n\n— PM (Claude)`,
+};
+
+/** Nhắc tác giả PR dev (conflict, hoặc sửa `.github/`), một lần cho mỗi head (conflict dùng cùng dấu với scripts/nudge.sh). */
+export async function runNotify({ client, number, now = new Date() }) {
+  const { pr, decision } = await loadOne(client, number, now);
+  const kind = decision.action === 'conflict' ? 'conflict' : decision.action === 'notify' ? decision.kind : null;
+  if (!kind) return { ok: true, posted: false, pr: number, action: decision.action, reason: decision.reason };
+  await client.post(`${R}/issues/${number}/comments`, NUDGES[kind](pr));
+  return { ok: true, posted: true, pr: number, kind };
+}
+
+/** Đánh dấu một việc PM trực vừa giao đi (mở phiên review, hỏi PO) bằng bình luận có dấu, để nhịp sau không làm lại. */
+export async function postMarker({ client, number, marker, text }) {
+  await client.post(`${R}/issues/${number}/comments`, `${text}\n\n${marker}\n— PM (Claude)`);
+  return { ok: true, pr: number, marker };
+}
+
+/** PR dev CẦN SỬA 3 lần: PM nhận lại (gắn `pm-viec`, D-025/D-030). Chỉ chạy khi decideGate vẫn trả `takeover`. */
+export async function runTakeover({ client, number, now = new Date() }) {
+  const { decision } = await loadOne(client, number, now);
+  if (decision.action !== 'takeover') return { ok: true, done: false, pr: number, action: decision.action, reason: decision.reason };
+  await client.post(`${R}/issues/${number}/labels`, { 'labels[]': 'pm-viec' });
+  await client.post(`${R}/issues/${number}/comments`, `PR đã CẦN SỬA 3 lần: PM nhận lại việc (nhãn \`pm-viec\`, D-025). Bạn chuyển sang việc khác theo \`AGENTS.md\`.\n\n— PM (Claude)`);
+  return { ok: true, done: true, pr: number };
+}

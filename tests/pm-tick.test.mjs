@@ -1,0 +1,206 @@
+import { describe, expect, it } from 'vitest';
+import { runTick } from '../scripts/lib/tick.mjs';
+
+// 03/12/2026 05:15 giờ VN = 02/12 22:15Z (phút 15 → nhịp có nhắc hạn); 05:45 VN = nhịp :45 (không nhắc hạn).
+const AT_15 = new Date('2026-12-02T22:15:00Z');
+const AT_45 = new Date('2026-12-02T22:45:00Z');
+const AFTER_MIDNIGHT = new Date('2026-12-02T17:15:00Z'); // 03/12 00:15 giờ VN
+
+const emptyScan = (o = {}) => ({ ok: true, scanned_at: '2026-12-03T05:15:00+07:00', archive: [], needs_session: [], needs_po: [], sprint_review_due: [], assign_work: false, tre_han: [], ...o });
+const emptyGate = (actions = []) => ({ ok: true, main: 'm1', actions, waiting: [] });
+const act = (pr, action, extra = {}) => ({ pr, title: `PR ${pr}`, author: 'luthecat0202', action, reason: 'x', ...extra });
+
+/** Dựng deps giả: ghi lại thứ tự gọi; `gates` là danh sách kết quả lần lượt của gate (lần 2 sau khi test). */
+function world({ scan = emptyScan(), gates = [emptyGate()], daily = { done: true, lines: ['📅 Tổng kết ngày 02/12/2026'] }, fail = {}, finished = [], deadlines = { ok: true, ops: [] } } = {}) {
+  const calls = [];
+  const log = (name, ...a) => { calls.push([name, ...a]); if (fail[name]) throw new Error(fail[name]); };
+  let g = 0;
+  const deps = {
+    scan: async () => { log('scan'); return scan; },
+    applyScan: async (s) => log('applyScan', s.scanned_at),
+    gate: async () => { log('gate'); return gates[Math.min(g++, gates.length - 1)]; },
+    notify: async (n) => log('notify', n),
+    takeover: async (n) => log('takeover', n),
+    test: async (n) => log('test', n),
+    merge: async (n) => { log('merge', n); return { ok: true, merged: true, pr: n }; },
+    marker: async (n, marker) => log('marker', n, marker),
+    deadlines: async () => { log('deadlines'); return deadlines; },
+    dailyDone: async (key) => { log('dailyDone', key); return daily.done; },
+    daily: async () => { log('daily'); return { lines: daily.lines }; },
+    markDaily: async (key) => log('markDaily', key),
+    sprintDispatched: async (name) => { log('sprintDispatched', name); return false; },
+    finishedSessions: async () => { log('finishedSessions'); return finished; },
+  };
+  return { deps, calls, names: () => calls.map((c) => c[0]) };
+}
+
+describe('runTick: thứ tự', () => {
+  it('quét → gate → test → gate lại → merge → nhắc hạn (nhịp :15) → tổng kết (nếu chưa)', async () => {
+    const w = world({ gates: [emptyGate([act(1, 'test')]), emptyGate([act(1, 'merge')])], daily: { done: false, lines: ['L1'] } });
+    await runTick({ now: AFTER_MIDNIGHT, deps: w.deps });
+    expect(w.names().filter((n) => !['dailyDone'].includes(n))).toEqual(['scan', 'applyScan', 'gate', 'test', 'gate', 'merge', 'finishedSessions', 'deadlines', 'daily', 'markDaily']);
+  });
+  it('không có test nào thì không gate lần 2', async () => {
+    const w = world({ gates: [emptyGate([act(2, 'merge')])] });
+    await runTick({ now: AT_45, deps: w.deps });
+    expect(w.names().filter((n) => n === 'gate')).toHaveLength(1);
+    expect(w.calls).toContainEqual(['merge', 2]);
+  });
+});
+
+describe('runTick: test và merge', () => {
+  it('tối đa 2 PR test mỗi nhịp (cũ nhất trước)', async () => {
+    const w = world({ gates: [emptyGate([act(5, 'test'), act(6, 'test'), act(7, 'test')])] });
+    const out = await runTick({ now: AT_45, deps: w.deps });
+    expect(w.calls.filter((c) => c[0] === 'test').map((c) => c[1])).toEqual([5, 6]);
+    expect(out.ok).toBe(true);
+  });
+  it('conflict/notify → nhắc tác giả; takeover → chỉ gắn nhãn (phiên việc cho PR đến từ scan.needs_session)', async () => {
+    const w = world({ gates: [emptyGate([act(3, 'conflict'), act(4, 'notify', { kind: 'protected' }), act(8, 'takeover')])] });
+    const out = await runTick({ now: AT_45, deps: w.deps });
+    expect(w.calls.filter((c) => c[0] === 'notify').map((c) => c[1])).toEqual([3, 4]);
+    expect(w.calls).toContainEqual(['takeover', 8]);
+    expect(out.sessions_to_open).toEqual([]);
+  });
+  it('PR đã nhận lại (scan.needs_session kind pr) → phiên việc prompt takeover, ghi sổ sau khi mở', async () => {
+    const scan = emptyScan({ needs_session: [{ number: 8, kind: 'pr', title: 'PR 8', can_start: true }] });
+    const out = await runTick({ now: AT_45, deps: world({ scan }).deps });
+    expect(out.sessions_to_open).toEqual([{ type: 'work', pr: 8, model: 'sonnet', title: 'PM PR #8: nhận lại', prompt: 'takeover', confirm: 'node scripts/pm-registry.mjs add-session --issue 8 --session <SESSION_ID> --model sonnet' }]);
+  });
+  it('lỗi một bước test/merge → dòng "Lỗi hệ thống", tick vẫn chạy tiếp', async () => {
+    const w = world({ gates: [emptyGate([act(5, 'test'), act(9, 'merge')])], fail: { test: 'sandbox thiếu unshare' } });
+    const out = await runTick({ now: AT_45, deps: w.deps });
+    expect(out.po_lines).toContain('Lỗi hệ thống: test PR #5: sandbox thiếu unshare');
+    expect(w.calls.some((c) => c[0] === 'merge')).toBe(true);
+  });
+  it('scan lỗi → ném lỗi (cliMain báo "Lỗi hệ thống")', async () => {
+    const w = world({ fail: { scan: 'GitHub 500' } });
+    await expect(runTick({ now: AT_45, deps: w.deps })).rejects.toThrow('GitHub 500');
+  });
+});
+
+describe('runTick: mở phiên (sessions_to_open), không mở trùng', () => {
+  it('review: model/effort/title theo gate; KHÔNG tự đăng dấu, trả lệnh confirm để đăng sau khi mở được (D-032)', async () => {
+    const w = world({ gates: [emptyGate([act(7, 'review', { reviewer: 'opus', effort: 'low', head: 'h7' }), act(8, 'review', { reviewer: 'sonnet', effort: 'medium', head: 'h8' })])] });
+    const out = await runTick({ now: AT_45, deps: w.deps });
+    expect(out.sessions_to_open).toEqual([
+      expect.objectContaining({ type: 'review', pr: 7, model: 'opus', effort: 'low', title: 'PM review Opus: PR #7', prompt: 'review' }),
+      expect.objectContaining({ type: 'review', pr: 8, model: 'sonnet', effort: 'medium', title: 'PM review Sonnet: PR #8', prompt: 'review' }),
+    ]);
+    expect(out.sessions_to_open[0].confirm).toBe('node scripts/pm-opened.mjs review --pr 7 --head h7 --reviewer opus --session <SESSION_ID>');
+    expect(w.names()).not.toContain('marker');
+  });
+  it('PR vừa merge trong nhịp này không còn được mở phiên review', async () => {
+    const w = world({ gates: [emptyGate([act(7, 'review', { reviewer: 'opus', effort: 'low', head: 'h7' }), act(8, 'merge')])] });
+    const out = await runTick({ now: AT_45, deps: w.deps });
+    expect(out.merged).toEqual([8]);
+    expect(out.sessions_to_open.map((s) => s.pr)).toEqual([7]);
+  });
+  it('phiên việc pm-viec từ scan (chỉ can_start)', async () => {
+    const scan = emptyScan({ needs_session: [{ number: 40, title: 'A', can_start: true }, { number: 41, title: 'B', can_start: false, blocked: 'full' }] });
+    const out = await runTick({ now: AT_45, deps: world({ scan }).deps });
+    expect(out.sessions_to_open).toEqual([expect.objectContaining({ type: 'work', issue: 40, model: 'sonnet', title: 'PM #40: A', prompt: 'work', confirm: 'node scripts/pm-registry.mjs add-session --issue 40 --session <SESSION_ID> --model sonnet' })]);
+  });
+  it('mốc sprint: mở một phiên Opus khi chưa có PR/dấu đã mở; không mở lại khi đã có dấu', async () => {
+    const scan = emptyScan({ sprint_review_due: [{ sprint: 'S1', version: 'v0.2', has_pr: false }, { sprint: 'S2', version: 'v0.3', has_pr: true }] });
+    const w = world({ scan });
+    const out = await runTick({ now: AT_45, deps: w.deps });
+    expect(out.sessions_to_open).toEqual([expect.objectContaining({ type: 'sprint', sprint: 'S1', model: 'opus', prompt: 'sprint', title: 'Mốc sprint S1', confirm: 'node scripts/pm-opened.mjs sprint --sprint S1 --session <SESSION_ID>' })]);
+    const w2 = world({ scan });
+    w2.deps.sprintDispatched = async () => true;
+    expect((await runTick({ now: AT_45, deps: w2.deps })).sessions_to_open).toEqual([]);
+  });
+});
+
+describe('runTick: báo cáo cho PO (in trong phiên PM trực)', () => {
+  it('không có gì → báo cáo rỗng', async () => {
+    const out = await runTick({ now: AT_45, deps: world().deps });
+    expect(out).toMatchObject({ ok: true, report: '', po_lines: [], sessions_to_open: [], merged: [] });
+  });
+  it('gồm "Cần anh quyết" từ scan, ask_po (PR của PM CẦN SỬA 3 lần) và lỗi hệ thống', async () => {
+    const scan = emptyScan({ needs_po: [{ number: 44, notify: true, line: 'Cần anh quyết: #44 chọn màu' }, { number: 45, notify: false, line: 'Cần anh quyết: #45' }] });
+    const w = world({ scan, gates: [emptyGate([act(9, 'ask_po', { reason: 'PR #9 CẦN SỬA 3 lần', head: 'HEAD9' })])] });
+    const out = await runTick({ now: AT_45, deps: w.deps });
+    expect(out.po_lines).toEqual(['Cần anh quyết: #44 chọn màu', 'Cần anh quyết: PR #9 CẦN SỬA 3 lần (PM trực dừng duyệt PR này tới khi PO trả lời bằng /review)']);
+    expect(out.report).toBe(out.po_lines.join('\n'));
+    expect(w.calls).toContainEqual(['marker', 9, '<!-- pm-ask-po sha=HEAD9 -->']);
+  });
+  it('hết Issue chưa nhận trong sprint (assign_work) → "Cần anh: hết việc trong sprint" (nhịp :15), PM không tự nghĩ việc', async () => {
+    const out = await runTick({ now: AT_15, deps: world({ scan: emptyScan({ assign_work: true }) }).deps });
+    expect(out.po_lines).toContain('Cần anh: hết việc trong sprint');
+    expect(out.sessions_to_open).toEqual([]);
+  });
+  it('archive: trả danh sách phiên cần archive và đã ghi sổ #47 một lần', async () => {
+    const scan = emptyScan({ archive: [{ issue: 12, session: 'session_X', pr: '#30 (merged)' }] });
+    const w = world({ scan });
+    const out = await runTick({ now: AT_45, deps: w.deps });
+    // Dòng sổ chỉ xóa SAU khi archive_session thành công (confirm); phiên còn chạy thì nhịp sau scan đưa lại.
+    expect(out.archive).toEqual([{ issue: 12, session: 'session_X', pr: '#30 (merged)', confirm: 'node scripts/pm-registry.mjs archive --issue 12 --pr "#30 (merged)"' }]);
+    expect(w.names().filter((n) => n === 'applyScan')).toHaveLength(1);
+  });
+  it('archive: gồm phiên review/mốc sprint đã xong (kèm confirm)', async () => {
+    const fin = [{ session: 'session_R', reason: 'review PR #7 xong', confirm: 'node scripts/pm-opened.mjs archived --session session_R' }];
+    const out = await runTick({ now: AT_45, deps: world({ finished: fin }).deps });
+    expect(out.archive).toEqual(fin);
+  });
+});
+
+describe('runTick: phát hiện bảo mật', () => {
+  it('ask_po do bảo mật → po_lines "Cần anh quyết: PR #N phát hiện bảo mật" và dấu pm-ask-po', async () => {
+    const w = world({ gates: [emptyGate([act(11, 'ask_po', { reason: 'PR #11 phát hiện bảo mật (verdict của người duyệt)', head: 'H11' })])] });
+    const out = await runTick({ now: AT_45, deps: w.deps });
+    expect(out.po_lines.join('\n')).toMatch(/Cần anh quyết: PR #11 phát hiện bảo mật/);
+    expect(w.calls).toContainEqual(['marker', 11, '<!-- pm-ask-po sha=H11 -->']);
+  });
+});
+
+describe('runTick: nhắc hạn mỗi giờ, tổng kết một lần mỗi ngày', () => {
+  it('nhắc hạn chỉ ở nhịp phút < 30', async () => {
+    const a = world(); await runTick({ now: AT_15, deps: a.deps });
+    const b = world(); await runTick({ now: AT_45, deps: b.deps });
+    expect(a.names()).toContain('deadlines');
+    expect(b.names()).not.toContain('deadlines');
+  });
+  it('trễ hạn quá 1 giờ → dòng "Cần anh" trong báo cáo', async () => {
+    const w = world({ deadlines: { ok: true, ops: [], po_lines: ['Cần anh: #42 UI quà quá hạn 1 giờ 5 phút (người làm: Lucat)'] } });
+    const out = await runTick({ now: AT_15, deps: w.deps });
+    expect(out.po_lines).toContain('Cần anh: #42 UI quà quá hạn 1 giờ 5 phút (người làm: Lucat)');
+  });
+  it('PR của PM conflict (gate.waiting) → "Cần anh" ở nhịp :15', async () => {
+    const g = { ...emptyGate(), waiting: [{ pr: 90, reason: 'conflict với main: PR của PM, PM chat xử lý (pm-tick báo PO mỗi giờ)' }, { pr: 91, reason: 'draft' }] };
+    const a = await runTick({ now: AT_15, deps: world({ gates: [g] }).deps });
+    const b = await runTick({ now: AT_45, deps: world({ gates: [g] }).deps });
+    expect(a.po_lines).toEqual(['Cần anh: PR #90 của PM conflict với main — mở PM chat để xử lý']);
+    expect(b.po_lines).toEqual([]);
+  });
+  it('nudge.sh lỗi → "Lỗi hệ thống: nhắc dev"', async () => {
+    const w = world({ deadlines: { ok: false, ops: [], po_lines: [], errors: [], nudge: { ok: false, tail: ['gh: HTTP 502'] } } });
+    const out = await runTick({ now: AT_15, deps: w.deps });
+    expect(out.po_lines).toEqual(['Lỗi hệ thống: nhắc dev (nudge.sh): gh: HTTP 502']);
+  });
+  it('nhắc hạn ghi lỗi một Issue → vẫn có dòng "Cần anh" và dòng "Lỗi hệ thống"', async () => {
+    const w = world({ deadlines: { ok: false, ops: [], po_lines: ['Cần anh: #5 X quá hạn 1 giờ'], errors: ['#5: HTTP 502'] } });
+    const out = await runTick({ now: AT_15, deps: w.deps });
+    expect(out.po_lines).toEqual(['Cần anh: #5 X quá hạn 1 giờ', 'Lỗi hệ thống: nhắc hạn #5: HTTP 502']);
+  });
+  it('tổng kết ngày: chạy ở tick đầu tiên của ngày mới (VN), đăng dấu, và có trong báo cáo', async () => {
+    const w = world({ daily: { done: false, lines: ['📅 Tổng kết ngày 02/12/2026', '✅ PR đã merge: 3'] } });
+    const out = await runTick({ now: AFTER_MIDNIGHT, deps: w.deps });
+    expect(w.calls).toContainEqual(['dailyDone', '2026-12-03']);
+    expect(w.calls).toContainEqual(['markDaily', '2026-12-03']);
+    expect(out.report).toContain('📅 Tổng kết ngày 02/12/2026');
+  });
+  it('đã tổng kết hôm nay → không chạy lại (kể cả nhịp sau)', async () => {
+    const w = world({ daily: { done: true, lines: ['x'] } });
+    const out = await runTick({ now: AT_45, deps: w.deps });
+    expect(w.names()).not.toContain('daily');
+    expect(w.names()).not.toContain('markDaily');
+    expect(out.report).toBe('');
+  });
+  it('tổng kết lỗi → "Lỗi hệ thống", không đăng dấu (lần sau thử lại)', async () => {
+    const w = world({ daily: { done: false, lines: [] }, fail: { daily: 'thiếu SPRINTS.md' } });
+    const out = await runTick({ now: AT_45, deps: w.deps });
+    expect(out.po_lines).toContain('Lỗi hệ thống: tổng kết ngày: thiếu SPRINTS.md');
+    expect(w.names()).not.toContain('markDaily');
+  });
+});

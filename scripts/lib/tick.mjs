@@ -1,0 +1,109 @@
+// Một nhịp của PM trực (Issue #82, D-031): quét → test (≤ 2 PR) → merge → nhắc hạn (mỗi giờ) → tổng kết (một lần/ngày)
+// → báo cáo cho PO + danh sách phiên cần mở. Phần điều phối thuần: mọi tác động ra ngoài đi qua `deps` (để test thứ tự,
+// giới hạn, chống mở trùng). Các script con (pm-scan, pm-gate, pm-deadlines, pm-daily) giữ làm thư viện.
+import { vnDayKey } from './time.mjs';
+
+export const MAX_TESTS_PER_TICK = 2;
+const MODEL_NAME = { opus: 'Opus', sonnet: 'Sonnet' };
+const errText = (e) => String(e?.message ?? e);
+
+/**
+ * @returns {Promise<{ok:true, report:string, po_lines:string[], sessions_to_open:object[], archive:object[], merged:number[], tested:number[], steps:object}>}
+ * `report` = nội dung PM trực in nguyên văn cho PO (rỗng thì không in gì). Mỗi mục `sessions_to_open` / `archive` có `confirm`:
+ * lệnh PM trực chạy SAU khi create_session / archive_session thành công.
+ */
+export async function runTick({ now = new Date(), deps }) {
+  const poLines = [];
+  const steps = {};
+  const guard = async (what, fn) => {
+    try { return await fn(); } catch (e) { poLines.push(`Lỗi hệ thống: ${what}: ${errText(e)}`); return undefined; }
+  };
+
+  // 1. Quét (lỗi quét/gate là lỗi cả nhịp: ném lên cliMain, PM trực in "Lỗi hệ thống").
+  const scan = await deps.scan();
+  await guard('ghi sổ #47', () => deps.applyScan(scan));
+  poLines.push(...(scan.needs_po ?? []).filter((n) => n.notify).map((n) => n.line));
+  let gate = await deps.gate();
+
+  // 2. Việc nhắc/giao lại không tốn test: conflict, sửa .github/, PR dev CẦN SỬA 3 lần, PR PM CẦN SỬA 3 lần.
+  const sessions = [];
+  for (const a of gate.actions) {
+    if (a.action === 'conflict' || a.action === 'notify') await guard(`nhắc PR #${a.pr}`, () => deps.notify(a.pr));
+    // Nhận lại: chỉ gắn nhãn pm-viec; phiên việc cho PR do pm-scan đưa vào needs_session (ghi sổ #47 sau khi mở được).
+    else if (a.action === 'takeover') await guard(`PM nhận lại PR #${a.pr}`, () => deps.takeover(a.pr));
+    else if (a.action === 'ask_po') {
+      const ok = await guard(`hỏi PO về PR #${a.pr}`, async () => { await deps.marker(a.pr, `<!-- pm-ask-po sha=${a.head} -->`); return true; });
+      if (ok) poLines.push(`Cần anh quyết: ${a.reason} (PM trực dừng duyệt PR này tới khi PO trả lời bằng /review)`);
+    }
+  }
+
+  // 3. Test: tối đa 2 PR mỗi nhịp, cũ nhất trước (gate đã sắp theo thời gian tạo).
+  const toTest = gate.actions.filter((a) => a.action === 'test').slice(0, MAX_TESTS_PER_TICK).map((a) => a.pr);
+  const tested = [];
+  for (const n of toTest) {
+    await guard(`test PR #${n}`, async () => { await deps.test(n); tested.push(n); });
+  }
+  // Test xong thì PR có thể sang bước review/merge ngay trong nhịp này: đọc lại cổng.
+  if (toTest.length) gate = await deps.gate();
+
+  // 4. Merge (runMerge tự kiểm lại điều kiện; main đổi sau mỗi merge nên PR khác sẽ test lại ở nhịp sau).
+  const merged = [];
+  for (const a of gate.actions.filter((x) => x.action === 'merge')) {
+    const r = await guard(`merge PR #${a.pr}`, () => deps.merge(a.pr));
+    if (r?.merged) merged.push(a.pr);
+  }
+
+  // 5. Phiên cần mở. Dấu "đã mở" do PM trực đăng SAU khi create_session thành công (lệnh `confirm`, thay <SESSION_ID>);
+  //    mở hỏng thì không có dấu và nhịp sau tự đưa lại (D-032).
+  const SID = '<SESSION_ID>';
+  for (const a of gate.actions.filter((x) => x.action === 'review' && !merged.includes(x.pr))) {
+    sessions.push({
+      type: 'review', pr: a.pr, head: a.head, model: a.reviewer, effort: a.effort, title: `PM review ${MODEL_NAME[a.reviewer]}: PR #${a.pr}`, prompt: 'review',
+      confirm: `node scripts/pm-opened.mjs review --pr ${a.pr} --head ${a.head} --reviewer ${a.reviewer} --session ${SID}`,
+    });
+  }
+  for (const i of (scan.needs_session ?? []).filter((x) => x.can_start)) {
+    const pr = i.kind === 'pr';
+    sessions.push({
+      type: 'work', [pr ? 'pr' : 'issue']: i.number, model: 'sonnet', title: pr ? `PM PR #${i.number}: nhận lại` : `PM #${i.number}: ${i.title}`, prompt: pr ? 'takeover' : 'work',
+      confirm: `node scripts/pm-registry.mjs add-session --issue ${i.number} --session ${SID} --model sonnet`,
+    });
+  }
+  for (const s of (scan.sprint_review_due ?? []).filter((x) => !x.has_pr)) {
+    const done = await guard(`đọc dấu mốc sprint ${s.sprint}`, () => deps.sprintDispatched(s.sprint));
+    if (done === false) {
+      sessions.push({
+        type: 'sprint', sprint: s.sprint, version: s.version, model: 'opus', title: `Mốc sprint ${s.sprint}`, prompt: 'sprint',
+        confirm: `node scripts/pm-opened.mjs sprint --sprint ${s.sprint} --session ${SID}`,
+      });
+    }
+  }
+
+  // Phiên review/mốc sprint đã xong việc → archive (PM trực kiểm get_session không còn chạy rồi mới archive, rồi chạy confirm).
+  const doneSessions = (await guard('tìm phiên review/mốc sprint đã xong', () => deps.finishedSessions())) ?? [];
+
+  // 6. Mỗi giờ (nhịp phút < 30, tức :15): nhắc hạn, và báo PO khi dev hết Issue chưa nhận trong sprint.
+  if (now.getUTCMinutes() < 30) {
+    steps.deadlines = await guard('nhắc hạn', () => deps.deadlines());
+    poLines.push(...(steps.deadlines?.po_lines ?? []), ...(steps.deadlines?.errors ?? []).map((e) => `Lỗi hệ thống: nhắc hạn ${e}`));
+    if (steps.deadlines?.nudge && !steps.deadlines.nudge.ok) poLines.push(`Lỗi hệ thống: nhắc dev (nudge.sh): ${(steps.deadlines.nudge.tail ?? []).slice(-1)[0] ?? 'lỗi'}`);
+    if (scan.assign_work) poLines.push('Cần anh: hết việc trong sprint');
+    // PR của PM bị conflict: không ai tự gỡ (cổng chỉ nhắc dev) → báo PO mỗi giờ để mở PM chat.
+    for (const w of gate.waiting ?? []) {
+      if (String(w.reason).startsWith('conflict với main: PR của PM')) poLines.push(`Cần anh: PR #${w.pr} của PM conflict với main — mở PM chat để xử lý`);
+    }
+  }
+
+  // 7. Tổng kết ngày: tick đầu tiên của ngày mới theo giờ VN, đúng một lần mỗi ngày (dấu trên #47).
+  const dayKey = vnDayKey(now);
+  const doneToday = await guard('đọc dấu tổng kết ngày', () => deps.dailyDone(dayKey));
+  if (doneToday === false) {
+    const r = await guard('tổng kết ngày', () => deps.daily());
+    if (r?.lines?.length) {
+      poLines.push(...r.lines);
+      await guard('đăng dấu tổng kết ngày', () => deps.markDaily(dayKey));
+    }
+  }
+
+  return { ok: true, report: poLines.join('\n'), po_lines: poLines, sessions_to_open: sessions, archive: [...(scan.archive ?? []).map((a) => ({ ...a, confirm: `node scripts/pm-registry.mjs archive --issue ${a.issue} --pr ${JSON.stringify(a.pr)}` })), ...doneSessions], merged, tested, steps };
+}

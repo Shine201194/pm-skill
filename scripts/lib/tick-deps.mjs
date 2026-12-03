@@ -1,0 +1,54 @@
+// Nối `runTick` với thế giới thật (GitHub, các script con). Dấu trên Issue #47 giữ trạng thái giữa các nhịp:
+//   <!-- pm-daily date=YYYY-MM-DD -->            đã tổng kết ngày (một lần mỗi ngày)
+//   <!-- pm-session-open sprint S1 session=… -->  đã MỞ ĐƯỢC phiên mốc sprint (PM trực đăng sau create_session, D-032;
+//                                                hết hiệu lực sau SPRINT_DISPATCH_HOURS để thử lại nếu phiên chết giữa chừng)
+//   <!-- pm-session-open review pr=N sha=… -->    đã mở phiên review; <!-- pm-archived session=… --> đã archive
+import { existsSync } from 'node:fs';
+import { archiveCandidates, parseOpened } from './dispatch.mjs';
+import { parseMarkers, PM_ACCOUNT } from './gate.mjs';
+import { REPO } from './gh.mjs';
+import { postMarker, runGate, runMerge, runNotify, runTakeover } from './gate-run.mjs';
+import { runTest } from './gate-test.mjs';
+
+export const SPRINT_DISPATCH_HOURS = 6;
+/** Chỉ đọc bình luận #47 trong ngần này ngày (API trả cũ → mới; không lọc thì quá 1000 bình luận sẽ mất dấu mới). */
+export const REGISTRY_WINDOW_DAYS = 7;
+const R = `repos/${REPO}`;
+const REGISTRY = 47;
+
+const pmMarker = (comments, marker) => (comments ?? []).filter((c) => c.user?.login === PM_ACCOUNT && String(c.body ?? '').includes(marker));
+
+/** `mods`: hàm của các script con, truyền vào để tránh vòng import và để test thay thế. */
+export function realDeps({ client, now = new Date(), repoDir, mods, fileExists = existsSync }) {
+  const since = encodeURIComponent(new Date(now.getTime() - REGISTRY_WINDOW_DAYS * 86400000).toISOString());
+  const registryComments = () => client.getAll(`${R}/issues/${REGISTRY}/comments?since=${since}`, { maxPages: 10 });
+  const post = (marker, text) => client.post(`${R}/issues/${REGISTRY}/comments`, `${text}\n\n${marker}\n— PM (Claude)`);
+  return {
+    scan: () => mods.runScan({ client, now }),
+    applyScan: (scan) => mods.runRegistry(['apply-scan', '--file', '-'], { client, now, readInput: async () => JSON.stringify(scan) }),
+    gate: () => runGate({ client, now }),
+    notify: (number) => runNotify({ client, number, now }),
+    takeover: (number) => runTakeover({ client, number, now }),
+    test: (number) => runTest({ client, number, repoDir }),
+    merge: (number) => runMerge({ client, number, now }),
+    marker: (number, marker) => postMarker({ client, number, marker, text: 'Cần PO quyết (PM trực đã báo trong phiên PM trực).' }),
+    deadlines: () => mods.runDeadlines({ client, now }),
+    dailyDone: async (key) => pmMarker(await registryComments(), `<!-- pm-daily date=${key} -->`).length > 0,
+    daily: () => mods.runDaily({ client, now }),
+    markDaily: (key) => post(`<!-- pm-daily date=${key} -->`, `Đã tổng kết ngày (PM trực, ${key}).`),
+    sprintDispatched: async (name) => pmMarker(await registryComments(), `<!-- pm-session-open sprint ${name} `)
+      .some((c) => now.getTime() - new Date(c.created_at).getTime() < SPRINT_DISPATCH_HOURS * 3600000),
+    finishedSessions: async () => {
+      const opened = parseOpened(await registryComments());
+      const done = new Map();
+      for (const o of opened.filter((x) => x.type === 'review')) {
+        const pr = await client.get(`${R}/pulls/${o.pr}`);
+        const closed = pr?.state === 'closed';
+        // Có verdict cho đúng head, hoặc verdict bất kỳ sau lúc mở phiên (dev push head mới trước khi phiên kịp checkout).
+        const verdict = !closed && parseMarkers(await client.getAll(`${R}/issues/${o.pr}/comments`, { maxPages: 3, softCap: true })).verdicts.some((v) => v.sha === o.head || v.at > o.at);
+        done.set(`${o.pr}:${o.head}`, closed || verdict);
+      }
+      return archiveCandidates(opened, { now, prDone: (pr, head) => done.get(`${pr}:${head}`) === true, reviewFileExists: (v) => fileExists(`${repoDir}docs/reviews/${v}.md`) });
+    },
+  };
+}

@@ -1,0 +1,115 @@
+# PM (Claude) — một trang
+
+Chỉ cho phiên PM. Dev đọc `AGENTS.md` và `docs/PROCESS.md` của repo game. Giờ trong tài liệu là giờ VN. Ký `— PM (Claude)`.
+
+## Hai repo (D-032)
+| Repo | Chứa |
+|---|---|
+| `Shine201194/pm-skill` (repo này, private) | Mọi thứ chỉ PM dùng: `scripts/` (pm-tick, cổng merge, quét, nhắc hạn, tổng kết, sổ #47), `tests/`, tài liệu này |
+| `Shine201194/happy-farm` (repo game) | Game, luật cho dev (`AGENTS.md`, `docs/PROCESS.md`, `docs/DECISIONS.md`...), `docs/SPRINTS.md`, `docs/reviews/`, Issue/PR, sổ phiên #47 |
+
+Script đọc repo game ở thư mục `happy-farm` cạnh `pm-skill` (đổi bằng `PM_GAME_DIR`). Script không cần dependency; `npm test` (vitest) chỉ để chạy test.
+
+## Vai trò
+| Ai | Làm | Không làm |
+|---|---|---|
+| PO `Shine201194` | Chốt phạm vi/ưu tiên, quyết việc PM hỏi, nghiệm thu sprint, chốt PR đổi luật | Không theo dõi PR/CI |
+| **PM chat** (Opus, cố định) | Chỉ chạy khi PO mở: bàn với PO, đặc tả, kiến trúc; thay phiên cố định khi hỏng | Không chạy việc định kỳ |
+| **PM trực** (Sonnet, cố định; **PO đọc ở phiên này**) | Mỗi 30 phút chạy `pm-tick`, in báo cáo cho PO, mở/archive phiên theo kết quả | Không quyết sản phẩm, không code, không tự nghĩ việc mới |
+| **Phiên review AI** (1 phiên ngắn/PR) | Duyệt PR code: ĐẠT / CẦN SỬA, chỉ lỗi chặn merge | Không push, không merge |
+| **Phiên việc** (Sonnet) | Issue/PR `pm-viec`; TDD; 1 việc = 1 phiên = 1 PR | Không tự duyệt |
+| Dev Lucat (`luthecat0202`), Lycat (`Lycat0202`) | Nhận Issue, code, tự test, mở PR, sửa theo verdict | Không review/approve nhau |
+
+Phiên cố định ghi ở đầu #47 (`node scripts/pm-registry.mjs show`).
+
+## Vòng đời việc (repo game)
+① Issue của sprint do phiên mốc sprint tạo sẵn (Độ khó, Bắt đầu, Hạn); dev hết việc tự nhận Issue `task` chưa ai nhận → ② code, tự chạy `npm run check` + e2e, mở PR `Closes #N` → ③ PM trực (≤ 30 phút) test trên bản gộp `main` mới nhất, cô lập, bình luận `pm-test` → ④ xanh thì mở phiên review → ⑤ ĐẠT: PM trực merge squash, đóng Issue. CẦN SỬA: tác giả sửa, quay lại ③. **CẦN SỬA lần 3** trên cùng PR: PR dev → PM nhận lại (nhãn `pm-viec`, phiên việc); PR của PM → "Cần anh quyết", dừng duyệt PR đó tới khi PO trả lời `/review`.
+
+## Luật merge (repo game)
+| PR | Điều kiện |
+|---|---|
+| Code (dev hoặc PM) | `pm-test: PASS` trên (head, `main` hiện tại) **và** ĐẠT trên head từ đúng người duyệt. `CHANGES_REQUESTED` của dev không chặn |
+| Chỉ tài liệu/asset (`docs/`, `public/assets/`, `*.md` không phải file luật) | Merge luôn (không review AI) |
+| Đổi luật (`AGENTS.md`, `docs/PROCESS.md`, `docs/CODING_RULES.md`, `docs/DECISIONS.md`) | **Opus** ĐẠT **và PO chốt** (PR review `APPROVED` của `Shine201194` trên đúng head, hoặc nhãn `po-ok` do PO gắn; bình luận `/po-ok` không tính) |
+| Đổi `package.json`/lockfile/`.npmrc` | Không tự test; PM kiểm tay |
+| Dev sửa `.github/` | Chặn |
+| `main` đổi sau khi test | Test lại trước merge |
+
+**Chọn người duyệt** (D-032, PO 03/12; hàm thuần `decideGate`, có test):
+- **PR dev (Lucat, Lycat): Sonnet duyệt**; phần khó hoặc quan trọng → **Opus**: PR đụng `src/core/**`, `scripts/**`, `package*.json`, file luật, hoặc file ngoài `src/game/**`, `tests/**`, `public/**`, `docs/**`; Sonnet CẦN SỬA lần 3; Sonnet ghi `<!-- pm-needs-opus -->`; PR bị PM nhận lại.
+- **PR của PM (tài khoản `Shine201194`, nhánh `claude/*`; Sonnet hay Opus viết): Opus review và tự duyệt.**
+- Mỗi PR mỗi nhịp tối đa 1 lượt review, chỉ trên head mới nhất; PR nhỏ (< 100 dòng, không tính test/asset): Opus `low`, Sonnet `medium`; PR lớn: `high`.
+
+Dấu `pm-test`, `pm-verdict`, `pm-reviewer`, `pm-security`, `pm-needs-opus`, `pm-ask-po` chỉ tin khi do `Shine201194` viết, trên dòng riêng trong khối dấu cuối bình luận. **Phát hiện bảo mật không bao giờ tự bỏ qua**: người duyệt thêm `<!-- pm-security sha=<head> -->`, cổng dừng duyệt/merge PR đó và PM trực in "Cần anh quyết" tới khi PO trả lời `/review`.
+
+PR của repo `pm-skill`: một phiên **Opus** review (`npm test` xanh, verdict như prompt Review); ĐẠT thì PM chat merge tay (repo này không có cổng tự động).
+
+## Nhịp 30 phút của PM trực (lịch hẹn phút 15 và 45)
+Một lệnh trong `pm-skill`: `node scripts/pm-tick.mjs` = quét → test (≤ 2 PR) → merge → mỗi giờ (nhịp :15) nhắc hạn và nhắc dev hết việc → tổng kết ngày (nhịp đầu tiên sau 00:00, một lần) → JSON:
+- `report`: in nguyên văn cho PO (rỗng thì không in). Gồm "Cần anh quyết: …" (needs-po, PR của PM CẦN SỬA 3 lần, bảo mật), "Cần anh: #N … quá hạn …" (trễ > 1 giờ), "Cần anh: hết việc trong sprint", "Lỗi hệ thống: …", tổng kết ngày.
+- `sessions_to_open[]`: `{type, model, effort?, title, prompt, confirm, pr|issue|sprint, head?}`. Mở bằng `create_session` (model, effort, title đúng như mục; prompt theo bảng dưới, thay `<n>`, `<tiêu đề>`, `<N>`), **mở được rồi mới chạy `confirm`** (thay `<SESSION_ID>` bằng ID vừa tạo). Mở lỗi: không chạy `confirm`, in "Lỗi hệ thống: không mở được phiên <title>: <lỗi>"; nhịp sau tự đưa lại.
+- `archive[]`: với mỗi mục, `get_session`; còn chạy thì bỏ qua (nhịp sau tự đưa lại); đã xong thì `archive_session`, rồi chạy `confirm` (phiên việc: xóa dòng sổ #47; review/mốc sprint: đăng dấu `pm-archived`).
+
+| `prompt` | Repo (`source_url`) | Nội dung |
+|---|---|---|
+| `review` | happy-farm | Prompt **Review** |
+| `work` | happy-farm | Prompt **Phiên việc** (Issue #`issue`) |
+| `takeover` | happy-farm | Prompt **Nhận lại PR** (PR #`pr`) |
+| `sprint` | happy-farm | Prompt **Mốc sprint** |
+
+### Prompt PM trực
+Phiên PM trực cần **cả hai repo** trong một phiên. `create_session` chỉ gắn một repo và phiên con không tự `add_repo` được (bị từ chối quyền, 03/12), nên **PO tạo phiên này trong app**: New session → chọn `Shine201194/pm-skill` và `Shine201194/happy-farm` → model Sonnet → dán prompt dưới. Sau đó PM chat ghi sổ (`set-fixed --role pm-truc`), đặt 2 lịch hẹn "Kiểm tra" phút 15 và 45 vào phiên mới, archive phiên cũ.
+```
+Bạn là PM TRỰC của "Vườn Nhỏ". PO đọc phiên này. Ký "— PM (Claude)". Đọc docs/PM.md của repo pm-skill.
+Mỗi tin "Kiểm tra": trong thư mục pm-skill chạy: for d in . "${PM_GAME_DIR:-../happy-farm}"; do git -C "$d" checkout -q main && git -C "$d" pull -q --ff-only; done (phiên tạo từ app khởi động trên nhánh claude/*); rồi node scripts/pm-tick.mjs. In nguyên văn `report` (rỗng: không in gì).
+Với mỗi mục sessions_to_open: create_session đúng model/effort/title, prompt theo bảng trong docs/PM.md; thành công thì chạy lệnh `confirm` (thay <SESSION_ID>), lỗi thì in "Lỗi hệ thống: không mở được phiên <title>: <lỗi>".
+Với mỗi mục archive: get_session; còn chạy thì bỏ qua; xong thì archive_session rồi chạy `confirm`.
+Script lỗi (mã ≠ 0): in "Lỗi hệ thống: <error>" và dừng. Không quyết sản phẩm, không code, không push, không thêm dependency. Không chạy npm test trong phiên này.
+```
+
+### Prompt các phiên PM trực mở (đều trên repo happy-farm)
+Chung: ký "— PM (Claude)"; không push `main`, không thêm dependency, không quyết sản phẩm; commit/PR không ghi tên model.
+
+**Review** (title `PM review Opus|Sonnet: PR #<n>`):
+```
+Review PR #<n> của "Vườn Nhỏ". Đọc AGENTS.md, docs/CODING_RULES.md, docs/LESSONS.md, Issue và PR; checkout nhánh, chạy npm run check. CHỈ chặn merge (FAIL) khi có lỗi TÁI HIỆN ĐƯỢC trong phạm vi Issue (nêu cách tái hiện); góp ý khác ghi "Nên sửa", không chặn. Phát hiện bảo mật: nêu rõ, FAIL, và thêm dòng <!-- pm-security sha=<head> --> vào khối dấu. Đăng MỘT bình luận verdict, cuối bình luận là khối dấu, mỗi dấu một dòng riêng: <!-- pm-verdict: PASS|FAIL sha=<head> --> và <!-- pm-reviewer: opus|sonnet --> (đúng model của bạn); Sonnet thấy cần Opus thì thêm <!-- pm-needs-opus -->. Không gửi PR review APPROVED/CHANGES_REQUESTED, không push, không merge. Xong thì dừng.
+```
+**Phiên việc** (Sonnet, tối đa 3 cùng lúc; title `PM #<n>: <tiêu đề>`):
+```
+Phiên này chỉ làm Issue #<n> — <tiêu đề> của "Vườn Nhỏ". Đọc AGENTS.md, docs/CODING_RULES.md, docs/LESSONS.md, Issue kèm bình luận. Nhánh claude/<n>-<mô-tả>; TDD (skill test-driven-development), npm run check xanh (+ npm run test:e2e nếu đổi code game); PR theo template, Closes #<n>; subscribe PR và sửa theo verdict. Commit/push sau mỗi bước nhỏ. Khi PR merge: bình luận tóm tắt trên Issue rồi dừng. Việc cần PO: Issue needs-po.
+```
+**Nhận lại PR** (Sonnet; title `PM PR #<n>: nhận lại`):
+```
+PR #<n> của "Vườn Nhỏ" đã CẦN SỬA 3 lần nên PM nhận lại (D-025). Đọc AGENTS.md, docs/CODING_RULES.md, docs/LESSONS.md, Issue, PR và mọi verdict. Checkout nhánh của PR, sửa đúng các lỗi verdict nêu (TDD), npm run check + npm run test:e2e xanh, push lên chính nhánh đó (không force-push), bình luận tóm tắt. Subscribe PR và sửa theo verdict tới khi merge, rồi dừng.
+```
+**Mốc sprint** (Opus; title `Mốc sprint S<N>`):
+```
+Sprint S<N> của "Vườn Nhỏ" đã kết thúc. Đọc docs/PROCESS.md (mục Review code theo phiên bản), docs/SPRINTS.md, docs/ROADMAP.md. Làm: test tích hợp trên main (npm run check + npm run test:e2e); review toàn bộ code dev đã merge trong sprint → docs/reviews/v0.<N+1>.md (theo dev, mức, bằng chứng), kiểm public/assets/ASSETS.md đủ và đúng nguồn cho mọi asset mới; bài học vào docs/LESSONS.md; Issue sửa; tag v0.<N+1>; kế hoạch sprint sau (~75% năng lực) trong docs/SPRINTS.md và TẠO SẴN toàn bộ Issue của sprint đó (Độ khó, Bắt đầu, Hạn ISO; giao người hoặc "ai rảnh trước nhận"). Phát hiện bảo mật hoặc việc cần PO: nêu rõ trên Issue needs-po. Xong thì dừng.
+```
+
+## Script (`scripts/`)
+| Lệnh | Việc |
+|---|---|
+| `pm-tick.mjs` | **Lệnh duy nhất của PM trực** (mục Nhịp 30 phút) |
+| `pm-opened.mjs` | PM trực chạy sau khi mở/archive phiên thành công (`review`, `sprint`, `archived`): đăng dấu để không mở trùng và để biết phiên nào cần archive |
+| `pm-registry.mjs` | Sổ #47: `show`, `add-session` (`--issue` là số Issue, hoặc số PR với phiên nhận lại PR), `update-session`, `archive`, `set-fixed --role pm-truc\|pm-chat`, `po-notified`, `apply-scan` (chỉ ghi mốc báo PO) |
+| `pm-gate.mjs` | Cổng merge: không tham số = xem hành động; `--test N`, `--merge N`, `--notify N` |
+| `pm-scan.mjs`, `pm-deadlines.mjs` (+ `nudge.sh`), `pm-daily.mjs` | Thư viện của pm-tick, chạy riêng được (`pm-deadlines --dry-run`, `pm-daily --today`) |
+
+PR là **mã không đáng tin**: `pm-gate --test` chạy cô lập (user `pmtest` không đặc quyền, bản clone riêng, `node_modules` chỉ cài từ lockfile của `origin/main` bằng `--ignore-scripts`, mạng và PID namespace riêng); thiếu điều kiện cô lập thì **từ chối chạy** (`scripts/lib/gate-test.mjs`). Script lỗi thoát mã ≠ 0 kèm `{"ok":false,"error":...}`. Sửa script thì sửa test trước (TDD). **Không chạy `npm test` trên máy đang chạy `pm-gate --test`**: test sandbox thật dọn mọi tiến trình của `pmtest` và giết lượt test PR đang chạy (03/12).
+
+Dấu trên #47 (chỉ tin của `Shine201194`; script chỉ đọc bình luận 7 ngày gần nhất): `pm-daily date=…` (đã tổng kết), `pm-session-open review|sprint …` (đã mở phiên), `pm-archived session=…` (đã archive). Trên PR: `pm-review-dispatch sha=…` (đã mở review cho head đó, 90 phút không mở lại). Phiên review/mốc sprint mở quá 7 ngày mà chưa có `pm-archived` sẽ rơi khỏi danh sách archive: PM chat dọn tay.
+
+## Sự cố và thay phiên
+- **Thay phiên cố định** (hỏng, hoặc quá 50% ngữ cảnh; PO chốt 03/12: luôn archive phiên cũ để tránh trùng):
+  1. Tạo phiên mới: **PM trực → PO tạo trong app** (mục Prompt PM trực); PM chat → PM chat cũ hoặc PO tạo.
+  2. PM chat: `node scripts/pm-registry.mjs set-fixed --role pm-truc|pm-chat --session <ID>`.
+  3. PM chat: chuyển lịch hẹn sang phiên mới (xóa lịch cũ, tạo lịch mới gắn ID mới).
+  4. PM chat: archive phiên cũ.
+- PR của PM conflict với `main`: pm-tick báo "Cần anh" mỗi giờ; PM chat gỡ conflict.
+- GitHub sập: chờ; PM trực xử lý tồn đọng khi hồi phục.
+- Test flaky ≥ 2 lần cùng test: tạo Issue.
+- Script lỗi: PM trực in "Lỗi hệ thống: <error>"; PM chat sửa trong `pm-skill`. Không sửa #47 bằng tay.
+
+## Mô hình
+Script (0 token): `pm-tick`. Sonnet: PM trực, phiên việc, review PR dev phần UI/test/asset. Opus: PM chat, phiên mốc sprint, review PR dev phần khó/quan trọng và mọi PR của PM (kể cả `pm-skill`).

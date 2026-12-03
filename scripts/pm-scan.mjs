@@ -1,0 +1,87 @@
+#!/usr/bin/env node
+// Quét phần sổ sách cho pm-tick (phiên PM trực, D-031/D-032), in JSON gọn:
+//   node scripts/pm-scan.mjs [--pretty]
+// → {ok, scanned_at, archive, needs_session, needs_po, po_clear, sprint_review_due, assign_work}
+// Lỗi (API, #47 hỏng, thiếu SPRINTS.md...): stderr "pm-scan: LỖI: ...", stdout {"ok":false,"error":...}, mã thoát 1.
+// PR đang mở do cổng merge (pm-gate) xét; scan không đọc PR chi tiết.
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { cliMain, isMain } from './lib/cli.mjs';
+import { createClient, PmError, REPO } from './lib/gh.mjs';
+import { fetchClosedPrs, fetchIssue, fetchOpenIssues, fetchRegistryIssue } from './lib/github-data.mjs';
+import { GAME_DIR } from './lib/paths.mjs';
+import { parseRegistry } from './lib/registry-doc.mjs';
+import { decideArchive, parseSprints, poNotices, sprintsDueForReview, TRACKING_ISSUES } from './lib/report.mjs';
+import { formatVnIso, vnYear } from './lib/time.mjs';
+
+/** Tối đa số phiên việc (pm-viec) mở cùng lúc. */
+export const MAX_SESSIONS = 3;
+
+const short = (s, n = 90) => (String(s ?? '').length > n ? `${String(s).slice(0, n - 1)}…` : String(s ?? ''));
+const labels = (i) => (i.labels ?? []).map((l) => (typeof l === 'string' ? l : l.name));
+
+export async function runScan({
+  client = createClient(), now = new Date(), readFile: read = (p) => readFile(`${GAME_DIR}${p}`, 'utf8'), fileExists = (p) => existsSync(`${GAME_DIR}${p}`),
+} = {}) {
+  const regIssue = await fetchRegistryIssue(client);
+  const reg = parseRegistry(regIssue?.body);
+  const sprintsMd = await read('docs/SPRINTS.md').catch((e) => { throw new PmError(`Không đọc được docs/SPRINTS.md: ${e.message}`); });
+
+  const [openIssues, closedPrs, openPrsRaw, rowIssues] = await Promise.all([
+    fetchOpenIssues(client),
+    fetchClosedPrs(client),
+    client.getAll(`repos/${REPO}/pulls?state=open`),
+    Promise.all(reg.rows.map((r) => fetchIssue(client, r.issue))),
+  ]);
+
+  // Phiên việc cần archive (PR đã merge, hoặc Issue/PR đóng không merge)
+  const archive = reg.rows.map((row, i) => decideArchive(row, { issue: rowIssues[i], prs: closedPrs })).filter(Boolean);
+
+  // Issue pm-viec chưa có phiên, và PR dev PM đã nhận lại (nhãn pm-viec trên PR, D-025): mở phiên việc khi còn chỗ.
+  const hasRow = new Set(reg.rows.map((r) => r.issue));
+  const inHistory = new Set(reg.history.map((h) => h.issue));
+  // Dòng chờ archive vẫn giữ chỗ tới khi PM trực xóa dòng sổ (phiên có thể còn chạy): không vượt MAX_SESSIONS.
+  let free = MAX_SESSIONS - reg.rows.length;
+  const needsSession = openIssues
+    .filter((i) => !TRACKING_ISSUES.has(i.number) && !hasRow.has(i.number) && labels(i).includes('pm-viec'))
+    .sort((a, b) => a.number - b.number)
+    .map((i) => {
+      const canStart = free > 0;
+      if (canStart) free--;
+      return {
+        number: i.number, kind: i.pull_request ? 'pr' : 'issue', title: short(i.title), can_start: canStart,
+        ...(canStart ? {} : { blocked: 'full' }), ...(inHistory.has(i.number) ? { in_history: true } : {}),
+      };
+    });
+
+  const { needs_po: needsPo, po_clear: poClear } = poNotices({ openIssues, poNotified: reg.poNotified, now });
+
+  // Sprint vừa kết thúc chưa có docs/reviews/v0.N.md
+  const sprints = parseSprints(sprintsMd, vnYear(now));
+  const sprintDue = sprintsDueForReview(sprints, now, (v) => fileExists(`docs/reviews/${v}.md`)).map((s) => {
+    const hasPr = openPrsRaw.some((p) => new RegExp(`\\b${s.version.replace('.', '\\.')}\\b`).test(`${p.title} ${p.head?.ref ?? ''}`));
+    return { sprint: s.name, version: s.version, has_pr: hasPr };
+  });
+
+  // scripts/nudge.sh gắn nhãn này lên #47 khi dev hết việc và không còn Issue `task` chưa ai nhận
+  const assignWork = labels(regIssue ?? {}).includes('can-giao-viec');
+
+  return {
+    ok: true,
+    scanned_at: formatVnIso(now),
+    archive,
+    needs_session: needsSession,
+    needs_po: needsPo,
+    po_clear: poClear,
+    sprint_review_due: sprintDue,
+    assign_work: assignWork,
+  };
+}
+
+if (isMain(import.meta.url)) {
+  const pretty = process.argv.includes('--pretty');
+  await cliMain('pm-scan', async () => {
+    const out = await runScan();
+    return pretty ? JSON.stringify(out, null, 2) : out;
+  });
+}

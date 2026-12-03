@@ -1,0 +1,16 @@
+{
+  "name": "pm-skill",
+  "private": true,
+  "type": "module",
+  "description": "PM tooling cho Vườn Nhỏ (PM trực, cổng merge, review, mốc sprint). Không dependency lúc chạy.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "check": "vitest run"
+  },
+  "devDependencies": {
+    "vitest": "3.2.7"
+  }
+}

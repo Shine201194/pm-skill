@@ -1,0 +1,210 @@
+import { describe, expect, it } from 'vitest';
+import { runGate, runMerge, runNotify, runTakeover, postMarker, collectGateInput } from '../scripts/lib/gate-run.mjs';
+
+const R = 'repos/Shine201194/happy-farm';
+const NOW = new Date('2026-12-03T05:00:00Z');
+const iso = (h) => new Date(NOW.getTime() - h * 3600000).toISOString();
+const botC = (body, h = 1) => ({ user: { login: 'Shine201194', type: 'User' }, body, created_at: iso(h) });
+
+/** Client giả: bản đồ đường dẫn → dữ liệu; ghi lại các lệnh ghi. */
+function fake({ main = 'main1', prs = [] }) {
+  const writes = [];
+  const data = { [`${R}/git/ref/heads/main`]: { object: { sha: main } } };
+  data[`${R}/pulls?state=open`] = prs.map((p) => ({ number: p.number, title: p.title ?? `PR ${p.number}`, draft: !!p.draft, created_at: p.created_at ?? iso(5), base: { ref: p.base ?? 'main' }, user: { login: p.author }, head: { ref: p.headRef, sha: p.headSha }, body: p.body ?? '' }));
+  for (const p of prs) {
+    data[`${R}/pulls/${p.number}`] = { number: p.number, title: p.title ?? `PR ${p.number}`, state: 'open', draft: !!p.draft, created_at: p.created_at ?? iso(5), base: { ref: p.base ?? 'main' }, mergeable_state: p.mergeableState ?? 'clean', user: { login: p.author }, head: { ref: p.headRef, sha: p.headSha }, body: p.body ?? '' };
+    data[`${R}/pulls/${p.number}/files`] = (p.files ?? ['src/game/a.ts']).map((f) => (typeof f === 'string' ? { filename: f } : f));
+    if (p.changedFiles !== undefined) data[`${R}/pulls/${p.number}`].changed_files = p.changedFiles;
+    data[`${R}/issues/${p.number}/comments`] = p.comments ?? [];
+    data[`${R}/issues/${p.number}/events`] = p.events ?? [];
+    data[`${R}/commits/${p.headSha}`] = { commit: { committer: { date: p.headDate ?? iso(2) } } };
+    if (p.labels) data[`${R}/pulls/${p.number}`].labels = p.labels.map((name) => ({ name }));
+    for (const f of data[`${R}/pulls/${p.number}/files`]) Object.assign(f, p.stats ?? {});
+    data[`${R}/pulls/${p.number}/reviews`] = p.reviews ?? [];
+  }
+  const norm = (path) => path.replace(/([?&])per_page=100&page=\d+/, '').replace(/[?&]$/, '');
+  const client = {
+    get: async (path) => { if (!(norm(path) in data)) throw new Error(`không dự kiến: ${path}`); return data[norm(path)]; },
+    getAll: async (path) => { if (!(norm(path) in data)) throw new Error(`không dự kiến: ${path}`); return data[norm(path)]; },
+    post: async (path, body) => { writes.push(['POST', path, body]); return {}; },
+    put: async (path, body) => { writes.push(['PUT', path, body]); return {}; },
+    patch: async (path, body) => { writes.push(['PATCH', path, body]); return {}; },
+  };
+  return { client, writes };
+}
+const passTest = (h, m = 'main1') => botC(`<!-- pm-test: PASS sha=${h} base=${m} -->`, 3);
+const passVerdict = (h, extra = '<!-- pm-reviewer: sonnet -->\n') => botC(`${extra}<!-- pm-verdict: PASS sha=${h} -->`, 1);
+
+describe('runGate', () => {
+  it('liệt kê hành động theo PR cũ nhất trước, kèm người duyệt cho review', async () => {
+    const w = fake({ prs: [
+      { number: 7, author: 'luthecat0202', headRef: 'luthecat0202/7-x', headSha: 'h7', created_at: iso(2), comments: [passTest('h7')] },
+      { number: 5, author: 'Lycat0202', headRef: 'lycat0202/5-x', headSha: 'h5', created_at: iso(9) },
+      { number: 9, author: 'Shine201194', headRef: 'claude/9-x', headSha: 'h9', created_at: iso(1), comments: [passTest('h9')] },
+    ] });
+    const r = await runGate({ client: w.client, now: NOW });
+    expect(r.ok).toBe(true);
+    expect(r.actions.map((a) => [a.pr, a.action])).toEqual([[5, 'test'], [7, 'review'], [9, 'review']]);
+    expect(r.actions.filter((a) => a.action === 'review').map((a) => a.reviewer)).toEqual(['sonnet', 'opus']);
+  });
+  it('chỉ có PR cần test → một action test', async () => {
+    const w = fake({ prs: [{ number: 5, author: 'Lycat0202', headRef: 'lycat0202/5-x', headSha: 'h5' }] });
+    const r = await runGate({ client: w.client, now: NOW });
+    expect(r.actions).toEqual([expect.objectContaining({ pr: 5, action: 'test' })]);
+  });
+  it('PR nhắm nhánh khác main bị bỏ qua; PR chờ được liệt kê trong waiting', async () => {
+    const w = fake({ prs: [
+      { number: 1, author: 'luthecat0202', headRef: 'a', headSha: 'h1', base: 'dev' },
+      { number: 2, author: 'luthecat0202', headRef: 'b', headSha: 'h2', draft: true },
+    ] });
+    const r = await runGate({ client: w.client, now: NOW });
+    expect(r.actions).toEqual([]);
+    expect(r.waiting).toEqual([expect.objectContaining({ pr: 2, reason: 'draft' })]);
+  });
+});
+
+describe('runMerge', () => {
+  const ready = (o = {}) => ({ number: 30, author: 'luthecat0202', headRef: 'luthecat0202/30-x', headSha: 'h30', body: 'Closes #12 và fixes #13. Liên quan #14', comments: [passTest('h30'), passVerdict('h30')], reviews: [{ user: { login: 'Lycat0202' }, state: 'APPROVED' }], ...o });
+  it('đủ điều kiện: squash merge với sha, đóng Issue Closes/Fixes (không đóng "Liên quan"), bình luận lý do', async () => {
+    const w = fake({ prs: [ready()] });
+    const r = await runMerge({ client: w.client, number: 30, now: NOW });
+    expect(r).toMatchObject({ ok: true, merged: true, closed: [12, 13] });
+    expect(w.writes[0]).toEqual(['PUT', `${R}/pulls/30/merge`, { merge_method: 'squash', sha: 'h30' }]);
+    expect(w.writes.filter((x) => x[0] === 'PATCH').map((x) => x[1])).toEqual([`${R}/issues/12`, `${R}/issues/13`]);
+    expect(w.writes.find((x) => x[0] === 'PATCH')[2]).toEqual({ state: 'closed', state_reason: 'completed' });
+    const comment = w.writes.find((x) => x[0] === 'POST');
+    expect(comment[1]).toBe(`${R}/issues/30/comments`);
+    expect(comment[2]).toMatch(/Sonnet ĐẠT/);
+  });
+  it('main đã đổi kể từ lần test → không merge, không ghi gì', async () => {
+    const w = fake({ main: 'main2', prs: [ready()] });
+    const r = await runMerge({ client: w.client, number: 30, now: NOW });
+    expect(r).toMatchObject({ ok: true, merged: false, action: 'test' });
+    expect(w.writes).toEqual([]);
+  });
+  it('PR không tồn tại trong danh sách mở → lỗi rõ ràng', async () => {
+    const w = fake({ prs: [ready()] });
+    await expect(runMerge({ client: w.client, number: 99, now: NOW })).rejects.toThrow(/#99/);
+  });
+});
+
+describe('runNotify: conflict', () => {
+  const dirty = (o = {}) => ({ number: 40, author: 'Lycat0202', headRef: 'lycat0202/40-x', headSha: 'h40', mergeableState: 'dirty', ...o });
+  it('bình luận nhắc tác giả kèm dấu nudge-conflict cho đúng head', async () => {
+    const w = fake({ prs: [dirty()] });
+    const r = await runNotify({ client: w.client, number: 40, now: NOW });
+    expect(r).toMatchObject({ ok: true, posted: true });
+    expect(w.writes).toEqual([['POST', `${R}/issues/40/comments`, expect.stringContaining('<!-- nudge-conflict sha=h40 -->')]]);
+    expect(w.writes[0][2]).toContain('@Lycat0202');
+  });
+  it('đã nhắc cho head này → không nhắc lại', async () => {
+    const w = fake({ prs: [dirty({ comments: [botC('<!-- nudge-conflict sha=h40 -->')] })] });
+    const r = await runNotify({ client: w.client, number: 40, now: NOW });
+    expect(r.posted).toBe(false);
+    expect(w.writes).toEqual([]);
+  });
+});
+
+describe('collectGateInput', () => {
+  it('đọc mainSha và dựng PR đầu vào đúng dạng', async () => {
+    const w = fake({ main: 'abc', prs: [{ number: 3, author: 'Lycat0202', headRef: 'x', headSha: 'h3', files: ['docs/a.md'] }] });
+    const r = await collectGateInput(w.client);
+    expect(r.mainSha).toBe('abc');
+    expect(r.prs[0]).toMatchObject({ number: 3, author: 'Lycat0202', headSha: 'h3', files: ['docs/a.md'], mergeableState: 'clean' });
+  });
+});
+
+describe('runNotify: PR dev sửa .github/ (Opus review #79, mục 9)', () => {
+  const prot = (o = {}) => ({ number: 50, author: 'Lycat0202', headRef: 'lycat0202/50-x', headSha: 'h50', files: ['.github/workflows/ci.yml', 'src/a.ts'], ...o });
+  it('nhắc tác giả tách phần .github/ ra, một lần mỗi head, dấu nudge-protected', async () => {
+    const w = fake({ prs: [prot()] });
+    expect((await runNotify({ client: w.client, number: 50, now: NOW }))).toMatchObject({ ok: true, posted: true, kind: 'protected' });
+    expect(w.writes).toEqual([['POST', `${R}/issues/50/comments`, expect.stringContaining('<!-- nudge-protected sha=h50 -->')]]);
+    expect(w.writes[0][2]).toContain('@Lycat0202');
+    const again = fake({ prs: [prot({ comments: [botC('<!-- nudge-protected sha=h50 -->')] })] });
+    expect((await runNotify({ client: again.client, number: 50, now: NOW })).posted).toBe(false);
+    expect(again.writes).toEqual([]);
+  });
+  it('runNotify xử lý conflict (cùng dấu với nudge.sh)', async () => {
+    const w = fake({ prs: [{ number: 51, author: 'Lycat0202', headRef: 'x', headSha: 'h51', mergeableState: 'dirty' }] });
+    expect((await runNotify({ client: w.client, number: 51, now: NOW })).posted).toBe(true);
+    expect(w.writes[0][2]).toContain('<!-- nudge-conflict sha=h51 -->');
+  });
+  it('runGate liệt kê notify trong actions', async () => {
+    const w = fake({ prs: [prot()] });
+    const r = await runGate({ client: w.client, now: NOW });
+    expect(r.actions).toEqual([expect.objectContaining({ pr: 50, action: 'notify', kind: 'protected' })]);
+  });
+});
+
+describe('file đổi tên: cổng phải tính cả tên cũ (Opus review #79, mục A)', () => {
+  const renamed = (from, to, o = {}) => ({ number: 60, author: 'Lycat0202', headRef: 'lycat0202/60-x', headSha: 'h60', files: [{ filename: to, previous_filename: from, status: 'renamed' }], ...o });
+  for (const [from, to] of [['src/core/data/crops.ts', 'docs/crops.md'], ['.github/workflows/claude.yml', 'docs/claude.yml'], ['docs/PROCESS.md', 'docs/process-old.md']]) {
+    it(`${from} → ${to} không phải docs-only`, async () => {
+      const w = fake({ prs: [renamed(from, to)] });
+      const { prs } = await collectGateInput(w.client);
+      expect(prs[0].files).toEqual(expect.arrayContaining([from, to]));
+      const r = await runGate({ client: w.client, now: NOW });
+      expect(r.actions.map((a) => a.action)).not.toContain('merge'); // test/notify/review, hoặc wait
+      if (from === 'docs/PROCESS.md') expect(r.actions[0]).toMatchObject({ action: 'review', reviewer: 'opus' }); // đổi luật cần Opus + PO
+    });
+  }
+  it('đổi tên khỏi PROCESS.md vẫn bị coi là đổi luật: cần Opus ĐẠT + PO chốt, không merge', async () => {
+    const opus = botC('<!-- pm-reviewer: opus -->\n<!-- pm-verdict: PASS sha=h60 -->', 1);
+    const w = fake({ prs: [renamed('docs/PROCESS.md', 'docs/old.md', { comments: [opus] })] });
+    const r = await runGate({ client: w.client, now: NOW });
+    expect(r.actions).toEqual([]);
+    expect(r.waiting[0].reason).toMatch(/đổi luật.*PO chốt/);
+  });
+  it('danh sách file đọc được ít hơn changed_files → wait, không đoán', async () => {
+    const w = fake({ prs: [{ number: 61, author: 'Lycat0202', headRef: 'x', headSha: 'h61', files: ['docs/a.md'], changedFiles: 400 }] });
+    const r = await runGate({ client: w.client, now: NOW });
+    expect(r.actions).toEqual([]);
+    expect(r.waiting[0].reason).toMatch(/file/);
+  });
+});
+
+describe('D-030: effort, takeover, dấu giao việc, PO chốt bằng nhãn', () => {
+  it('runGate: review kèm effort theo cỡ PR và head', async () => {
+    const small = { number: 70, author: 'luthecat0202', headRef: 'l/70-x', headSha: 'h70', files: ['src/game/a.ts'], stats: { additions: 10, deletions: 5 }, comments: [passTest('h70')] };
+    const big = { number: 71, author: 'Shine201194', headRef: 'claude/71-x', headSha: 'h71', files: ['scripts/a.mjs'], stats: { additions: 80, deletions: 40 }, comments: [passTest('h71')] };
+    const r = await runGate({ client: fake({ prs: [small, big] }).client, now: NOW });
+    expect(r.actions).toEqual([
+      expect.objectContaining({ pr: 70, action: 'review', reviewer: 'sonnet', effort: 'medium', head: 'h70' }),
+      expect.objectContaining({ pr: 71, action: 'review', reviewer: 'opus', effort: 'high', head: 'h71' }),
+    ]);
+  });
+  it('PR đổi luật: nhãn po-ok do PO gắn sau commit cuối + Opus ĐẠT → merge', async () => {
+    const opus = botC('<!-- pm-reviewer: opus -->\n<!-- pm-verdict: PASS sha=h72 -->', 1);
+    const ev = [{ event: 'labeled', label: { name: 'po-ok' }, actor: { login: 'Shine201194' }, created_at: iso(0.5) }];
+    const w = fake({ prs: [{ number: 72, author: 'Shine201194', headRef: 'claude/72-x', headSha: 'h72', files: ['docs/PROCESS.md'], comments: [opus], events: ev, headDate: iso(2) }] });
+    const r = await runGate({ client: w.client, now: NOW });
+    expect(r.actions).toEqual([expect.objectContaining({ pr: 72, action: 'merge' })]);
+  });
+  it('runTakeover: gắn pm-viec + bình luận khi decideGate vẫn trả takeover', async () => {
+    const fail = (h, ago) => botC(`<!-- pm-reviewer: sonnet -->\n<!-- pm-verdict: FAIL sha=${h} -->`, ago);
+    const pr = { number: 73, author: 'Lycat0202', headRef: 'l/73-x', headSha: 'h73', files: ['src/game/a.ts'], comments: [passTest('h73'), fail('a', 9), fail('b', 6), fail('h73', 3)] };
+    const w = fake({ prs: [pr] });
+    expect((await runGate({ client: w.client, now: NOW })).actions).toEqual([expect.objectContaining({ pr: 73, action: 'takeover' })]);
+    expect(await runTakeover({ client: w.client, number: 73, now: NOW })).toMatchObject({ done: true });
+    expect(w.writes[0]).toEqual(['POST', `${R}/issues/73/labels`, { 'labels[]': 'pm-viec' }]);
+    expect(w.writes[1][2]).toMatch(/PM nhận lại/);
+    const labeled = fake({ prs: [{ ...pr, labels: ['pm-viec'] }] });
+    expect(await runTakeover({ client: labeled.client, number: 73, now: NOW })).toMatchObject({ done: false });
+    expect(labeled.writes).toEqual([]);
+  });
+  it('postMarker đăng bình luận có dấu và chữ ký', async () => {
+    const w = fake({ prs: [] });
+    await postMarker({ client: w.client, number: 5, marker: '<!-- pm-review-dispatch sha=h reviewer=opus -->', text: 'Đã mở phiên review.' });
+    expect(w.writes[0][2]).toBe('Đã mở phiên review.\n\n<!-- pm-review-dispatch sha=h reviewer=opus -->\n— PM (Claude)');
+  });
+});
+
+describe('phát hiện bảo mật đi từ bình luận verdict đến actions của runGate (review #83)', () => {
+  it('verdict FAIL có pm-security → actions có ask_po kèm head; lọt qua cả khi dev push head mới', async () => {
+    const sec = botC('Lỗ hổng\n<!-- pm-reviewer: opus -->\n<!-- pm-security sha=hold -->\n<!-- pm-verdict: FAIL sha=hold -->', 5);
+    const pr = { number: 80, author: 'Lycat0202', headRef: 'l/80-x', headSha: 'hnew', files: ['src/game/a.ts'], comments: [sec, passTest('hnew'), passVerdict('hnew')] };
+    const r = await runGate({ client: fake({ prs: [pr] }).client, now: NOW });
+    expect(r.actions).toEqual([expect.objectContaining({ pr: 80, action: 'ask_po', kind: 'security', head: 'hnew', reason: expect.stringMatching(/PR #80.*bảo mật/) })]);
+  });
+});
