@@ -90,6 +90,20 @@ describe('runTick: mở phiên (sessions_to_open), không mở trùng', () => {
     expect(out.sessions_to_open[0].confirm).toBe('node scripts/pm-opened.mjs review --pr 7 --head h7 --reviewer opus --session <SESSION_ID>');
     expect(w.names()).not.toContain('marker');
   });
+  it('merge PR đổi luật → báo cáo có dòng "Luật đã đổi" (D-034)', async () => {
+    const w = world({ gates: [emptyGate([act(9, 'merge')])] });
+    w.deps.merge = async (n) => ({ ok: true, merged: true, pr: n, ruleChange: { title: 'docs(luật): X', files: ['AGENTS.md'] } });
+    const out = await runTick({ now: AT_45, deps: w.deps });
+    expect(out.po_lines).toContain('Luật đã đổi: PR #9 docs(luật): X (Opus duyệt) — xem #104');
+  });
+  it('đổi luật nhưng đăng Report lỗi → báo cáo có cả dòng đổi luật lẫn dòng lỗi', async () => {
+    const w = world({ gates: [emptyGate([act(9, 'merge')])] });
+    w.deps.merge = async (n) => ({ ok: true, merged: true, pr: n, ruleChange: { title: 'X', files: ['AGENTS.md'] }, reportError: 'HTTP 502' });
+    const out = await runTick({ now: AT_45, deps: w.deps });
+    expect(out.merged).toEqual([9]);
+    expect(out.po_lines).toContain('Luật đã đổi: PR #9 X (Opus duyệt) — xem #104');
+    expect(out.po_lines).toContain('Lỗi hệ thống: không đăng được PR #9 lên #104 (HTTP 502) — PM chat đăng tay');
+  });
   it('PR vừa merge trong nhịp này không còn được mở phiên review', async () => {
     const w = world({ gates: [emptyGate([act(7, 'review', { reviewer: 'opus', effort: 'low', head: 'h7' }), act(8, 'merge')])] });
     const out = await runTick({ now: AT_45, deps: w.deps });

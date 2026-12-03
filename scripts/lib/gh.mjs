@@ -5,6 +5,8 @@ import { PmError } from './errors.mjs';
 
 export { PmError };
 export const REPO = 'Shine201194/happy-farm';
+/** Issue "📜 Rule Change Report" (D-034): mỗi PR đổi luật merge xong thì đăng một bình luận. */
+export const RULE_REPORT_ISSUE = 104;
 
 const defaultRun = (args) =>
   new Promise((resolve, reject) => {

@@ -106,21 +106,10 @@ const hasNudged = (comments, sha) => (comments ?? []).some((c) => isTrusted(c) &
 
 const hasMarker = (comments, marker) => (comments ?? []).filter((c) => isTrusted(c) && body(c).includes(marker)).reduce((m, c) => Math.max(m, ts(c)), -Infinity);
 
-/** PO chốt (D-030): PR review APPROVED mới nhất của PO trên đúng head, hoặc nhãn `po-ok` do PO gắn sau commit cuối (không bị gỡ). */
-export function poApproved(pr) {
-  const reviews = (pr.reviews ?? []).filter((r) => r.user?.login === PM_ACCOUNT && ['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(r.state));
-  const lastReview = reviews[reviews.length - 1];
-  if (lastReview?.state === 'APPROVED' && lastReview.commit_id === pr.headSha) return true;
-  if (!pr.headCommittedAt) return false; // không rõ giờ commit cuối thì không tin nhãn
-  const events = (pr.labelEvents ?? []).filter((e) => e.label?.name === 'po-ok' && (e.event === 'labeled' || e.event === 'unlabeled'));
-  const last = events.reduce((best, e) => (!best || new Date(e.created_at) >= new Date(best.created_at) ? e : best), null);
-  return Boolean(last && last.event === 'labeled' && last.actor?.login === PM_ACCOUNT && new Date(last.created_at) >= new Date(pr.headCommittedAt));
-}
-
 /**
- * pr: {number, author, headRef, headSha, draft, mergeableState, files[], comments[], reviews[], labels?[], labelEvents?[], headCommittedAt?}
+ * pr: {number, author, headRef, headSha, draft, mergeableState, files[], comments[], reviews[], labels?[]}
  * ctx: {mainSha, now: Date}
- * → {action: 'conflict'|'notify'|'test'|'review'|'merge'|'takeover'|'ask_po'|'wait', reason, reviewer?, kind?}
+ * → {action: 'conflict'|'notify'|'test'|'review'|'merge'|'takeover'|'ask_po'|'wait', reason, reviewer?, kind?, ruleChange?}
  */
 export function decideGate(pr, ctx) {
   const wait = (reason) => ({ action: 'wait', reason });
@@ -209,7 +198,7 @@ export function decideGate(pr, ctx) {
   // pm-test phải đúng cặp (head, main hiện tại): main đổi → test lại (thay cho job integration).
   if (touchesCode && lastTest?.result !== 'PASS') return { action: 'test', reason: 'main đã đổi kể từ lần test gần nhất' };
 
-  // PR đổi luật cần thêm PO chốt (D-030); thiếu thì chờ.
-  if (touchesRules && !poApproved(pr)) return wait('PR đổi luật: Opus ĐẠT, chờ PO chốt (PR review APPROVED của Shine201194 hoặc nhãn po-ok do PO gắn sau commit cuối)');
-  return { action: 'merge', reason: `${touchesCode ? 'pm-test xanh, ' : ''}${last.reviewer === 'opus' ? 'Opus' : 'Sonnet'} ĐẠT${touchesRules ? ', PO chốt' : ''} (D-030)` };
+  // PR đổi luật: chỉ cần Opus ĐẠT (D-034, PO chốt 03/12); sau merge, runMerge đăng lên Rule Change Report.
+  if (touchesRules) return { action: 'merge', ruleChange: true, reason: `${touchesCode ? 'pm-test xanh, ' : ''}Opus ĐẠT, đổi luật (D-034)` };
+  return { action: 'merge', reason: `${touchesCode ? 'pm-test xanh, ' : ''}${last.reviewer === 'opus' ? 'Opus' : 'Sonnet'} ĐẠT (D-030)` };
 }

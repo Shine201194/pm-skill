@@ -1,7 +1,7 @@
 // Phần có I/O của cổng merge (Issue #78): đọc GitHub, chạy decideGate, thực thi merge / nhắc conflict.
 // Phần chạy test (worktree, npm, Playwright) nằm ở gate-test.mjs.
-import { PmError, REPO } from './gh.mjs';
-import { decideGate, reviewEffort, RULE_PATHS } from './gate.mjs';
+import { PmError, REPO, RULE_REPORT_ISSUE } from './gh.mjs';
+import { decideGate, parseMarkers, reviewEffort, RULE_PATHS } from './gate.mjs';
 
 const R = `repos/${REPO}`;
 
@@ -14,17 +14,9 @@ async function loadPr(client, p) {
     client.getAll(`${R}/pulls/${n}/reviews`, { maxPages: 3, softCap: true }),
   ]);
   const names = [...new Set(files.flatMap((f) => [f.filename, f.previous_filename]).filter(Boolean).map(String))];
-  // Chỉ PR đổi luật mới cần biết PO chốt bằng nhãn `po-ok`: đọc sự kiện nhãn và giờ commit cuối (đỡ cuộc gọi thừa).
-  const head = detail?.head?.sha ?? p.head?.sha;
-  const rules = names.some((f) => RULE_PATHS.test(f));
-  const [labelEvents, headCommit] = rules
-    ? await Promise.all([client.getAll(`${R}/issues/${n}/events`, { maxPages: 3, softCap: true }), client.get(`${R}/commits/${head}`)])
-    : [[], null];
   return {
     labels: (detail?.labels ?? []).map((l) => (typeof l === 'string' ? l : l.name)),
     fileStats: files.map((f) => ({ filename: f.filename, additions: f.additions ?? 0, deletions: f.deletions ?? 0 })),
-    labelEvents: labelEvents.filter((e) => e.event === 'labeled' || e.event === 'unlabeled'),
-    headCommittedAt: headCommit?.commit?.committer?.date,
     number: n, title: detail?.title ?? p.title ?? '', author: detail?.user?.login ?? p.user?.login,
     headRef: detail?.head?.ref ?? p.head?.ref, headSha: detail?.head?.sha ?? p.head?.sha, draft: Boolean(detail?.draft ?? p.draft),
     mergeableState: detail?.mergeable_state ?? 'unknown', body: detail?.body ?? p.body ?? '', createdAt: detail?.created_at ?? p.created_at,
@@ -79,8 +71,23 @@ export async function runMerge({ client, number, now = new Date() }) {
       closed.push(n);
     } catch { /* Issue đã đóng hoặc không tồn tại: bỏ qua */ }
   }
-  await client.post(`${R}/issues/${number}/comments`, `Cổng merge (phiên PM trực, D-030): ${decision.reason}. Đã squash merge.${closed.length ? ` Đã đóng ${closed.map((n) => `#${n}`).join(', ')}.` : ''}\n\n— PM (Claude)`);
-  return { ok: true, merged: true, pr: number, reason: decision.reason, closed };
+  // Đã merge: lỗi khi đăng bình luận/Report không được làm mất kết quả merge (Opus review pm-skill #3).
+  await client.post(`${R}/issues/${number}/comments`, `Cổng merge (phiên PM trực, D-030): ${decision.reason}. Đã squash merge.${closed.length ? ` Đã đóng ${closed.map((n) => `#${n}`).join(', ')}.` : ''}\n\n— PM (Claude)`).catch(() => {});
+  if (!decision.ruleChange) return { ok: true, merged: true, pr: number, reason: decision.reason, closed };
+  // D-034: đổi luật không cần PO chốt trước, nên mọi lần đổi phải hiện ra trên Rule Change Report.
+  const ruleFiles = pr.files.filter((f) => RULE_PATHS.test(f));
+  const opus = parseMarkers(pr.comments).verdicts.filter((v) => v.sha === pr.headSha && v.reviewer === 'opus' && v.result === 'PASS').at(-1);
+  const at = opus ? new Date(opus.at).toISOString().replace('T', ' ').slice(0, 16) + ' UTC' : 'không rõ';
+  let reportError;
+  await client.post(`${R}/issues/${RULE_REPORT_ISSUE}/comments`, [
+    `**Luật đã đổi: PR #${number}** — ${pr.title}`,
+    `- File luật: ${ruleFiles.map((f) => `\`${f}\``).join(', ')}`,
+    `- Opus ĐẠT lúc ${at} trên head \`${String(pr.headSha).slice(0, 7)}\`; PM trực merge (squash).`,
+    `- Xem thay đổi: https://github.com/${REPO}/pull/${number}/files`,
+    `- Không đồng ý: nhắn PM chat "hoàn tác PR #${number}" (PM mở PR revert).`,
+    '', '— PM (Claude)',
+  ].join('\n')).catch((e) => { reportError = e?.message ?? String(e); });
+  return { ok: true, merged: true, pr: number, reason: decision.reason, closed, ruleChange: { title: pr.title, files: ruleFiles }, ...(reportError ? { reportError } : {}) };
 }
 
 const NUDGES = {
