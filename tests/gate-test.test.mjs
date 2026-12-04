@@ -59,7 +59,7 @@ describe('sanitizeUntrusted: ký tự xuống dòng Unicode (Opus review #79)', 
 });
 
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { asUserCmd, ensureSandboxUser, purgeSandboxUser, runTest, safeEnv, sandboxCmd, SANDBOX_USER, sh, unwrapCmd } from '../scripts/lib/gate-test.mjs';
@@ -166,6 +166,15 @@ describe('runTest: bản clone riêng, user riêng, mạng riêng (PO chốt 03/
     ]);
     expect(s.posts).toHaveLength(1);
     expect(s.posts[0][1]).toContain(`<!-- pm-test: PASS sha=${HEAD} base=${MAIN} -->`);
+  });
+  it('playwright: số worker = số CPU (tối thiểu 3) và ngân sách mặc định 800 giây (bộ e2e 303 test mất ~490 giây, 04/12)', async () => {
+    const s = setup();
+    await go(s);
+    const pw = find(s, 'npx', 'playwright');
+    const w = pw.args[pw.args.indexOf('--workers') + 1];
+    expect(w).toBe(String(Math.max(3, availableParallelism())));
+    expect(pw.opts.timeoutMs).toBeGreaterThan(700_000);
+    expect(pw.opts.timeoutMs).toBeLessThanOrEqual(800_000);
   });
   it('không dùng worktree của repoDir: mọi lệnh chạy code PR có cwd là bản clone riêng, repoDir chỉ bị đọc/fetch bằng lệnh tin cậy', async () => {
     const s = setup();
