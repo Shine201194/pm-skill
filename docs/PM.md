@@ -13,39 +13,19 @@ Script đọc repo game ở thư mục `happy-farm` cạnh `pm-skill` (đổi b�
 **pm-skill công khai (PO 03/12)** để phiên PM mới chỉ cần gắn happy-farm: setup script của môi trường (Default và "PM Trực") tự clone `https://github.com/Shine201194/pm-skill` vào `pm-skill` cạnh `happy-farm` (bản chỉ đọc; `git pull` được, không cần quyền). Muốn **push** sửa pm-skill thì `add_repo Shine201194/pm-skill` (push) — chế độ tự động chặn lệnh này khi không do PO yêu cầu, nên chỉ làm khi PO đang chat và duyệt. Vì repo công khai, **không bao giờ** ghi vào file, commit, PR hay bình luận của pm-skill: mã phiên/lịch hẹn/môi trường thật, link phiên claude.ai, email, token hay bất kỳ bí mật nào — kể cả Issue, tên nhánh, tag/release; commit pm-skill không thêm dòng `Claude-Session`, tác giả commit phải là địa chỉ noreply. Test dùng mã giả (`session_01FAKE…`). Code game và sổ #47 chỉ nằm ở happy-farm (private).
 
 ## Vai trò
-| Ai | Làm | Không làm |
-|---|---|---|
-| PO `Shine201194` | Chốt phạm vi/ưu tiên, quyết việc PM hỏi, nghiệm thu sprint, chốt PR đổi luật | Không theo dõi PR/CI |
-| **PM chat** (Opus, cố định) | Chỉ chạy khi PO mở: bàn với PO, đặc tả, kiến trúc; thay phiên cố định khi hỏng | Không chạy việc định kỳ |
-| **PM trực** (Sonnet, cố định; **PO đọc ở phiên này**) | Mỗi 30 phút chạy `pm-tick`, in báo cáo cho PO, mở/archive phiên theo kết quả | Không quyết sản phẩm, không code, không tự nghĩ việc mới |
-| **Phiên review AI** (1 phiên ngắn/PR) | Duyệt PR code: ĐẠT / CẦN SỬA, chỉ lỗi chặn merge | Không push, không merge |
-| **Phiên việc** (Sonnet) | Issue/PR `pm-viec`; TDD; 1 việc = 1 phiên = 1 PR | Không tự duyệt |
-| Dev Lucat (`luthecat0202`), Lycat (`Lycat0202`) | Nhận Issue, code, tự test, mở PR, sửa theo verdict | Không review/approve nhau |
-
-Phiên cố định ghi ở đầu #47 (`node scripts/pm-registry.mjs show`).
+Theo `docs/PROCESS.md` mục **Vai trò** của repo game. Riêng PM: phiên cố định ghi ở đầu #47 (`node scripts/pm-registry.mjs show`).
 
 ## Vòng đời việc (repo game)
-① Issue của sprint do phiên mốc sprint tạo sẵn (Độ khó, Bắt đầu, Hạn); dev hết việc tự nhận Issue `task` chưa ai nhận → ② code, tự chạy `npm run check` + e2e, mở PR `Closes #N` → ③ PM trực (≤ 30 phút) test trên bản gộp `main` mới nhất, cô lập, bình luận `pm-test` → ④ xanh thì mở phiên review → ⑤ ĐẠT: PM trực merge squash, đóng Issue. CẦN SỬA: tác giả sửa, quay lại ③. **CẦN SỬA lần 3** trên cùng PR: PR dev → PM nhận lại (nhãn `pm-viec`, phiên việc); PR của PM → "Cần anh quyết", dừng duyệt PR đó tới khi PO trả lời `/review`.
+Theo `docs/PROCESS.md` mục **Vòng đời một task** và **Điều kiện merge**. Riêng PM: Issue sprint do phiên Mốc sprint tạo sẵn; PR dev CẦN SỬA lần 3 → nhãn `pm-viec` + phiên Nhận lại PR; PR của PM CẦN SỬA lần 3 → "Cần anh quyết", dừng duyệt PR đó tới khi PO trả lời `/review`.
 
 ## Luật merge (repo game)
-| PR | Điều kiện |
-|---|---|
-| Code (dev hoặc PM) | `pm-test: PASS` trên (head, `main` hiện tại) **và** ĐẠT trên head từ đúng người duyệt. `CHANGES_REQUESTED` của dev không chặn |
-| Chỉ tài liệu (`docs/`, `*.md` không phải file luật) | Merge luôn (không review AI) |
-| Ảnh trong `public/assets/` hoặc màn hình `src/game/scenes|ui|field/` | **Chấm hình ảnh cạnh concept ≥ 90%** (D-035; tới v1.0: ≥ 80% và hết lỗi chặn, PO 04/12): **Opus** khi đụng màn hình hoặc asset lớn; **Sonnet** khi chỉ có asset nhỏ `icon-*`, `crop-*` (PO 03/12, phương án B); có code thì cần `pm-test: PASS` |
-| Đổi luật (`AGENTS.md`, `docs/PROCESS.md`, `docs/CODING_RULES.md`, `docs/DECISIONS.md`) | **Chỉ cần Opus ĐẠT** (D-034, PO chốt 03/12; bỏ nhãn `po-ok`). Merge xong, `runMerge` tự đăng lên Issue **#104 📜 Rule Change Report** (PR, file luật, giờ Opus duyệt, link, cách hoàn tác) và báo cáo PM trực có dòng "Luật đã đổi: PR #N". PO không đồng ý → PM chat mở PR revert |
-| Đổi `package.json`/lockfile/`.npmrc` | Không tự test; PM kiểm tay |
-| Dev sửa `.github/` | Chặn |
-| `main` đổi sau khi test | Test lại trước merge |
-
-**Chọn người duyệt** (D-032, PO 03/12; hàm thuần `decideGate`, có test):
-- **PR dev (Lucat, Lycat): Sonnet duyệt**; phần khó hoặc quan trọng → **Opus**: PR đụng `src/core/**`, `scripts/**`, `package*.json`, file luật, hoặc file ngoài `src/game/**`, `tests/**`, `public/**`, `docs/**`; Sonnet CẦN SỬA lần 3; Sonnet ghi `<!-- pm-needs-opus -->`; PR bị PM nhận lại.
-- **PR của PM (tài khoản `Shine201194`, nhánh `claude/*`; Sonnet hay Opus viết): Opus review và tự duyệt.**
+Bảng điều kiện merge và chọn người duyệt: `docs/PROCESS.md` mục **Điều kiện merge** (code cổng `scripts/lib/gate.mjs` là sự thật về hành vi). Riêng PM:
 - Mỗi PR mỗi nhịp tối đa 1 lượt review, chỉ trên head mới nhất; effort: **Opus luôn `low`** (PO 03/12, tiết kiệm hạn mức); Sonnet: PR nhỏ (< 100 dòng, không tính test/asset) `medium`, PR lớn hoặc chấm hình ảnh `high`.
+- PR đổi luật merge xong: `runMerge` tự đăng lên Issue **#104 📜 Rule Change Report** (PR, file luật, giờ Opus duyệt, link, cách hoàn tác) và báo cáo PM trực có dòng "Luật đã đổi: PR #N". PO không đồng ý → PM chat mở PR revert.
 
 Dấu `pm-test`, `pm-verdict`, `pm-reviewer`, `pm-security`, `pm-needs-opus`, `pm-ask-po` chỉ tin khi do `Shine201194` viết, trên dòng riêng trong khối dấu cuối bình luận. **Phát hiện bảo mật không bao giờ tự bỏ qua**: người duyệt thêm `<!-- pm-security sha=<head> -->`, cổng dừng duyệt/merge PR đó và PM trực in "Cần anh quyết" tới khi PO trả lời `/review`.
 
-PR của repo `pm-skill`: một phiên review (`npm test` xanh, verdict như prompt Review): **Sonnet `medium`** nếu PR nhỏ (< 50 dòng thay đổi, không tính `tests/`) và không đụng cổng merge/bảo mật (`scripts/lib/gate*.mjs`, `scripts/lib/gate-test.mjs` cô lập test); còn lại **Opus `low`** (PO 03/12); ĐẠT thì PM chat merge tay (repo này không có cổng tự động).
+PR của repo `pm-skill`: một phiên review (`npm test` xanh, verdict như prompt Review): **Sonnet `medium`** nếu PR nhỏ (< 50 dòng thay đổi, không tính `tests/`) và không đụng cổng merge/bảo mật (`scripts/lib/gate*.mjs`, `scripts/lib/gate-test.mjs` cô lập test); còn lại **Opus `low`** (PO 03/12). Phiên review không ghi được pm-skill (phiên con không `add_repo` được): nó fetch nhánh của PR (repo công khai) và gửi **toàn văn** bình luận verdict về PM chat bằng `send_message`; PM chat đăng bình luận, ĐẠT thì merge tay (repo này không có cổng tự động) rồi archive phiên review.
 
 ## Nhịp 30 phút của PM trực (lịch hẹn phút 15 và 45)
 Một lệnh trong `pm-skill`: `node scripts/pm-tick.mjs` = quét → test (≤ 2 PR) → merge → mỗi giờ (nhịp :15) nhắc hạn và nhắc dev hết việc → tổng kết ngày (nhịp đầu tiên sau 00:00, một lần) → JSON:
