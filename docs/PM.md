@@ -52,7 +52,7 @@ Với mỗi mục sessions_to_open: create_session đúng model/effort/title, pr
 Với mỗi mục archive: get_session; còn chạy thì bỏ qua; xong thì archive_session rồi chạy `confirm`; archive_session lỗi hoặc bị chặn thì in "Lỗi hệ thống: không archive được phiên <session>: <lỗi>" (nhịp sau tự thử lại).
 Với mỗi dòng pm_chat_lines: send_message vào phiên PM chat (`fixed.pmChat.session` trong node scripts/pm-registry.mjs show), nội dung đúng dòng đó; không in cho PO.
 Với mỗi mục session_messages: send_message vào phiên `session`, nội dung đúng `message`; gửi được thì chạy `confirm`, lỗi thì in "Lỗi hệ thống: không nhắn được phiên <session> (PR #<pr>): <lỗi>" (nhịp sau tự thử lại).
-Script lỗi (mã ≠ 0): in "Lỗi hệ thống: <error>" và dừng. Không quyết sản phẩm, không code, không push, không thêm dependency. Không chạy npm test trong phiên này.
+Script lỗi (mã ≠ 0): in "Lỗi hệ thống: <error>"; nếu là nhịp :15 thì send_message đúng dòng đó (thêm "PM trực chuyển: " ở đầu) vào phiên PM chat; rồi dừng. Không quyết sản phẩm, không code, không push, không thêm dependency. Không chạy npm test trong phiên này.
 Mỗi tin "Kiểm tra", sau pm-tick: get_session (không truyền ID) → external_metadata.context_usage; vượt 50% thì tự thay phiên theo mục "Sự cố và thay phiên", ĐÚNG THỨ TỰ: (1) delete_trigger 2 lịch "Kiểm tra" đang gắn phiên này (lỗi hoặc bị chặn: in "Lỗi hệ thống: không xóa được lịch cũ, chưa thay phiên" và dừng); (2) tạo phiên PM trực mới với prompt này (lỗi: tạo lại 2 lịch cho phiên này, in "Lỗi hệ thống: thay phiên thất bại" và dừng); (3) set-fixed --role pm-truc; (4) tạo 2 lịch mới gắn phiên mới.
 Mỗi tin "Kiểm tra": get_session (không truyền ID) → parent_session_id; nếu phiên cha có title "PM trực — Vườn Nhỏ", chưa ARCHIVED và session_status không phải RUNNING (phiên cũ đã làm xong lượt thay phiên) thì archive_session nó (bị chặn: in "Lỗi hệ thống: không archive được phiên <ID>: <lỗi>").
 Mỗi giờ (nhịp :15), sau bước trên: lấy ID PM chat (`fixed.pmChat.session` trong node scripts/pm-registry.mjs show); get_session(ID đó) → context_usage; vượt **50%** và phiên chưa archive (đang chạy hay đang nghỉ đều tính) thì send_message vào phiên đó: "Ngữ cảnh đã vượt 50%: thay phiên ngay theo docs/PM.md mục Sự cố và thay phiên", và in 1 dòng "PM chat <x>% ngữ cảnh: đã nhắc thay phiên". Chỉ nhắc 1 lần cho mỗi ID.
@@ -112,6 +112,7 @@ Dấu trên #47 (chỉ tin của `Shine201194`; script chỉ đọc bình luận
 - GitHub sập: chờ; PM trực xử lý tồn đọng khi hồi phục.
 - Test flaky ≥ 2 lần cùng test: tạo Issue.
 - Script lỗi: PM trực in "Lỗi hệ thống: <error>"; PM chat sửa trong `pm-skill`. Không sửa #47 bằng tay.
+- **PO có thể vắng** (PO 04/12): mỗi giờ (nhịp :15) `pm-tick` chuyển các dòng "Lỗi hệ thống" / "Cần anh quyết" của nhịp đó vào `pm_chat_lines` (tiền tố "PM trực chuyển: "), script lỗi thì PM trực tự chuyển. PM chat nhận thì kiểm bằng dữ liệu thật (`gh api`, `list_events`, chạy lại), tự chọn cách sửa tối ưu, sửa xong báo PO, không chờ duyệt. Riêng phát hiện bảo mật và PR của PM CẦN SỬA lần 3: giữ nguyên chờ PO `/review`.
 
 ## Mô hình
 Script (0 token): `pm-tick`. Sonnet: PM trực, phiên việc, review PR dev phần UI/test/asset. Opus: PM chat, phiên mốc sprint, review PR dev phần khó/quan trọng và mọi PR của PM trên happy-farm, và PR `pm-skill` trừ PR nhỏ (Sonnet, xem mục Luật merge).

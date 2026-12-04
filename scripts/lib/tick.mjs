@@ -124,6 +124,12 @@ export async function runTick({ now = new Date(), deps }) {
     confirm: `node scripts/pm-opened.mjs relayed --pr ${r.pr} --head ${r.head} --session ${r.session}`,
   }));
 
+  // 9. PO có thể vắng (PO 04/12): mỗi giờ (nhịp :15) chuyển dòng "Lỗi hệ thống" / "Cần anh quyết" sang PM chat để PM chat
+  //    tự kiểm và sửa; vẫn giữ trong báo cáo PO. Lỗi kéo dài lặp lại ở nhịp :15 sau, lỗi thoáng qua ở :45 thì bỏ.
+  if (now.getUTCMinutes() < 30) {
+    pmChatLines.push(...poLines.filter((l) => /^(Lỗi hệ thống|Cần anh quyết):/.test(l)).map((l) => `PM trực chuyển: ${l}`));
+  }
+
   const archive = [
     ...(scan.archive ?? []).map((a) => ({ ...a, confirm: `node scripts/pm-registry.mjs archive --issue ${a.issue} --pr ${JSON.stringify(a.pr)}` })),
     ...doneSessions,
