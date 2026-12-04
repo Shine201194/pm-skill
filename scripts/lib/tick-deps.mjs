@@ -7,7 +7,10 @@ import { existsSync } from 'node:fs';
 import { archiveCandidates, parseOpened } from './dispatch.mjs';
 import { parseMarkers, PM_ACCOUNT } from './gate.mjs';
 import { REPO } from './gh.mjs';
-import { postMarker, runGate, runMerge, runNotify, runTakeover } from './gate-run.mjs';
+import { collectGateInput, postMarker, runGate, runMerge, runNotify, runTakeover } from './gate-run.mjs';
+import { fetchRegistryIssue } from './github-data.mjs';
+import { parseRegistry } from './registry-doc.mjs';
+import { failRelays } from './relay.mjs';
 import { runTest } from './gate-test.mjs';
 
 export const SPRINT_DISPATCH_HOURS = 6;
@@ -38,6 +41,11 @@ export function realDeps({ client, now = new Date(), repoDir, mods, fileExists =
     markDaily: (key) => post(`<!-- pm-daily date=${key} -->`, `Đã tổng kết ngày (PM trực, ${key}).`),
     sprintDispatched: async (name) => pmMarker(await registryComments(), `<!-- pm-session-open sprint ${name} `)
       .some((c) => now.getTime() - new Date(c.created_at).getTime() < SPRINT_DISPATCH_HOURS * 3600000),
+    failRelays: async () => {
+      const rows = parseRegistry((await fetchRegistryIssue(client))?.body).rows;
+      if (!rows.length) return [];
+      return failRelays((await collectGateInput(client)).prs, rows);
+    },
     finishedSessions: async () => {
       const opened = parseOpened(await registryComments());
       const done = new Map();

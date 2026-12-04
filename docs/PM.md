@@ -51,6 +51,7 @@ PR của repo `pm-skill`: một phiên review (`npm test` xanh, verdict như pro
 Một lệnh trong `pm-skill`: `node scripts/pm-tick.mjs` = quét → test (≤ 2 PR) → merge → mỗi giờ (nhịp :15) nhắc hạn và nhắc dev hết việc → tổng kết ngày (nhịp đầu tiên sau 00:00, một lần) → JSON:
 - `report`: in nguyên văn cho PO (rỗng thì không in). Gồm "Cần anh quyết: …" (needs-po, PR của PM CẦN SỬA 3 lần, bảo mật), "Cần anh: #N … quá hạn …" (trễ > 1 giờ), "Cần anh: hết việc trong sprint", "Lỗi hệ thống: …", tổng kết ngày.
 - `sessions_to_open[]`: `{type, model, effort?, title, prompt, confirm, pr|issue|sprint, head?}`. Mở bằng `create_session` (model, effort, title đúng như mục; prompt theo bảng dưới, thay `<n>`, `<tiêu đề>`, `<N>`), **mở được rồi mới chạy `confirm`** (thay `<SESSION_ID>` bằng ID vừa tạo). Mở lỗi: không chạy `confirm`, in "Lỗi hệ thống: không mở được phiên <title>: <lỗi>"; nhịp sau tự đưa lại.
+- `session_messages[]`: `{session, pr, message, confirm}` — PR do phiên PM (sổ #47) đang làm có verdict FAIL trên head hiện tại: PM trực `send_message` vào phiên đó rồi chạy `confirm` (dấu `pm-fail-relayed` trên PR, mỗi head một lần). Lý do (PO 04/12): đăng ký theo dõi PR không đánh thức phiên khi verdict là bình luận do chính tài khoản PM đăng (#110, #131, #139 nằm chờ 40–60 phút).
 - `archive[]`: với mỗi mục, `get_session`; còn chạy thì bỏ qua (nhịp sau tự đưa lại); đã xong thì `archive_session`, rồi chạy `confirm` (phiên việc: xóa dòng sổ #47; review/mốc sprint: đăng dấu `pm-archived`; phiên PM chat cũ `type: fixed`: `archived-fixed` xóa khỏi dòng "Chờ archive").
 
 | `prompt` | Repo (`source_url`) | Nội dung |
@@ -70,6 +71,7 @@ Mỗi tin "Kiểm tra": cd vào thư mục pm-skill, chạy: for d in . "${PM_GA
 Với mỗi mục sessions_to_open: create_session đúng model/effort/title, prompt theo bảng trong docs/PM.md; thành công thì chạy lệnh `confirm` (thay <SESSION_ID>), lỗi thì in "Lỗi hệ thống: không mở được phiên <title>: <lỗi>".
 Với mỗi mục archive: get_session; còn chạy thì bỏ qua; xong thì archive_session rồi chạy `confirm`; archive_session lỗi hoặc bị chặn thì in "Lỗi hệ thống: không archive được phiên <session>: <lỗi>" (nhịp sau tự thử lại).
 Với mỗi dòng pm_chat_lines: send_message vào phiên PM chat (`fixed.pmChat.session` trong node scripts/pm-registry.mjs show), nội dung đúng dòng đó; không in cho PO.
+Với mỗi mục session_messages: send_message vào phiên `session`, nội dung đúng `message`; gửi được thì chạy `confirm`, lỗi thì in "Lỗi hệ thống: không nhắn được phiên <session> (PR #<pr>): <lỗi>" (nhịp sau tự thử lại).
 Script lỗi (mã ≠ 0): in "Lỗi hệ thống: <error>" và dừng. Không quyết sản phẩm, không code, không push, không thêm dependency. Không chạy npm test trong phiên này.
 Mỗi tin "Kiểm tra", sau pm-tick: get_session (không truyền ID) → external_metadata.context_usage; vượt 50% thì tự thay phiên theo mục "Sự cố và thay phiên", ĐÚNG THỨ TỰ: (1) delete_trigger 2 lịch "Kiểm tra" đang gắn phiên này (lỗi hoặc bị chặn: in "Lỗi hệ thống: không xóa được lịch cũ, chưa thay phiên" và dừng); (2) tạo phiên PM trực mới với prompt này (lỗi: tạo lại 2 lịch cho phiên này, in "Lỗi hệ thống: thay phiên thất bại" và dừng); (3) set-fixed --role pm-truc; (4) tạo 2 lịch mới gắn phiên mới.
 Mỗi tin "Kiểm tra": get_session (không truyền ID) → parent_session_id; nếu phiên cha có title "PM trực — Vườn Nhỏ", chưa ARCHIVED và session_status không phải RUNNING (phiên cũ đã làm xong lượt thay phiên) thì archive_session nó (bị chặn: in "Lỗi hệ thống: không archive được phiên <ID>: <lỗi>").
@@ -108,7 +110,7 @@ Sprint S<N> của "Vườn Nhỏ" đã kết thúc. Đọc docs/PROCESS.md (mụ
 | Lệnh | Việc |
 |---|---|
 | `pm-tick.mjs` | **Lệnh duy nhất của PM trực** (mục Nhịp 30 phút) |
-| `pm-opened.mjs` | PM trực chạy sau khi mở/archive phiên thành công (`review`, `sprint`, `archived`): đăng dấu để không mở trùng và để biết phiên nào cần archive |
+| `pm-opened.mjs` | PM trực chạy sau khi mở/archive phiên hoặc nhắn verdict thành công (`review`, `conflict`, `sprint`, `archived`, `relayed`): đăng dấu để không mở trùng và để biết phiên nào cần archive |
 | `pm-registry.mjs` | Sổ #47: `show`, `add-session` (`--issue` là số Issue, hoặc số PR với phiên nhận lại PR), `update-session`, `archive`, `set-fixed --role pm-truc\|pm-chat`, `archived-fixed`, `po-notified`, `apply-scan` (chỉ ghi mốc báo PO) |
 | `pm-gate.mjs` | Cổng merge: không tham số = xem hành động; `--test N`, `--merge N`, `--notify N` |
 | `pm-scan.mjs`, `pm-deadlines.mjs` (+ `nudge.sh`), `pm-daily.mjs` | Thư viện của pm-tick, chạy riêng được (`pm-deadlines --dry-run`, `pm-daily --today`) |
