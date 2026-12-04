@@ -268,3 +268,28 @@ describe('runTick: chuyển verdict FAIL vào phiên đang làm (PO 04/12)', () 
     expect(out.report).toContain('Lỗi hệ thống: tìm verdict FAIL cần chuyển vào phiên: hỏng');
   });
 });
+
+describe('runTick: chuyển "Lỗi hệ thống" / "Cần anh quyết" sang PM chat (PO 04/12: PO vắng thì PM chat tự sửa)', () => {
+  const escalating = () => world({
+    gates: [emptyGate([act(70, 'ask_po', { head: 'h70', reason: 'PR #70 của PM CẦN SỬA lần 3' })])],
+    fail: { applyScan: 'GitHub 502' },
+    daily: { done: false, lines: ['📅 Tổng kết ngày'] },
+  });
+  it('nhịp :15: mỗi dòng Lỗi hệ thống / Cần anh quyết vào pm_chat_lines (vẫn giữ trong báo cáo PO)', async () => {
+    const out = await runTick({ now: AT_15, deps: escalating().deps });
+    expect(out.pm_chat_lines).toEqual([
+      'PM trực chuyển: Lỗi hệ thống: ghi sổ #47: GitHub 502',
+      'PM trực chuyển: Cần anh quyết: PR #70 của PM CẦN SỬA lần 3 (PM trực dừng duyệt PR này tới khi PO trả lời bằng /review)',
+    ]);
+    expect(out.po_lines).toContain('Lỗi hệ thống: ghi sổ #47: GitHub 502');
+  });
+  it('nhịp :45: không chuyển (tối đa mỗi giờ một lần, lỗi kéo dài sẽ lặp lại ở :15)', async () => {
+    const out = await runTick({ now: AT_45, deps: escalating().deps });
+    expect(out.pm_chat_lines).toEqual([]);
+  });
+  it('dòng khác (tổng kết ngày, quá hạn) không chuyển', async () => {
+    const w = world({ daily: { done: false, lines: ['📅 Tổng kết ngày'] }, deadlines: { ok: true, ops: [], po_lines: ['Cần anh: #5 quá hạn 2 giờ'] } });
+    const out = await runTick({ now: AT_15, deps: w.deps });
+    expect(out.pm_chat_lines).toEqual([]);
+  });
+});
