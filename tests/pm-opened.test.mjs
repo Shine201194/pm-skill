@@ -31,10 +31,18 @@ describe('pm-opened: đăng dấu SAU khi mở/archive phiên thành công (D-03
     expect(f.posts[0][1]).toContain('<!-- pm-session-open sprint S1 session=session_Y -->');
     expect(f.posts[1][1]).toContain('<!-- pm-archived session=session_Y -->');
   });
+  it('relayed: dấu đã nhắn verdict FAIL vào phiên, đăng trên PR', async () => {
+    const f = fake();
+    const r = await runOpened(['relayed', '--pr', '139', '--head', 'abc1234', '--session', 'session_Z'], { client: f.client });
+    expect(r).toMatchObject({ ok: true, action: 'relayed' });
+    expect(f.posts.map((p) => p[0])).toEqual([`${R}/issues/139/comments`]);
+    expect(f.posts[0][1]).toContain('<!-- pm-fail-relayed sha=abc1234 session=session_Z -->');
+  });
   it('thiếu/sai tham số hoặc còn chữ <SESSION_ID> → lỗi, không đăng gì', async () => {
     const f = fake();
     await expect(runOpened(['review', '--pr', '7', '--head', 'abc', '--reviewer', 'opus', '--session', '<SESSION_ID>'], { client: f.client })).rejects.toThrow();
     await expect(runOpened(['sprint', '--session', 'session_Y'], { client: f.client })).rejects.toThrow();
+    await expect(runOpened(['relayed', '--pr', '139', '--head', 'abc1234', '--session', '<SESSION_ID>'], { client: f.client })).rejects.toThrow();
     await expect(runOpened(['bogus'], { client: f.client })).rejects.toThrow();
     expect(f.posts).toEqual([]);
   });

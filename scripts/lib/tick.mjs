@@ -9,7 +9,7 @@ const MODEL_NAME = { opus: 'Opus', sonnet: 'Sonnet' };
 const errText = (e) => String(e?.message ?? e);
 
 /**
- * @returns {Promise<{ok:true, report:string, po_lines:string[], sessions_to_open:object[], archive:object[], merged:number[], tested:number[], steps:object}>}
+ * @returns {Promise<{ok:true, report:string, po_lines:string[], session_messages:object[], sessions_to_open:object[], archive:object[], merged:number[], tested:number[], steps:object}>}
  * `report` = nội dung PM trực in nguyên văn cho PO (rỗng thì không in gì). Mỗi mục `sessions_to_open` / `archive` có `confirm`:
  * lệnh PM trực chạy SAU khi create_session / archive_session thành công.
  */
@@ -115,11 +115,20 @@ export async function runTick({ now = new Date(), deps }) {
     }
   }
 
+  // 8. Verdict FAIL trên head hiện tại của PR do phiên PM đang làm → PM trực send_message vào phiên đó (đăng ký theo dõi PR
+  //    không đánh thức phiên với bình luận của chính tài khoản PM, PO 04/12). Gửi xong mới chạy `confirm` (dấu trên PR).
+  const relays = (await guard('tìm verdict FAIL cần chuyển vào phiên', () => deps.failRelays())) ?? [];
+  const sessionMessages = relays.map((r) => ({
+    session: r.session, pr: r.pr,
+    message: `PM trực: PR #${r.pr} có verdict FAIL trên head ${String(r.head).slice(0, 7)}: ${r.url}. Đăng ký theo dõi PR không báo verdict này cho bạn. Đọc verdict, sửa đúng các lỗi chặn merge (TDD), npm run check + npm run test:e2e xanh, push lên chính nhánh của PR (không force-push), bình luận tóm tắt.`,
+    confirm: `node scripts/pm-opened.mjs relayed --pr ${r.pr} --head ${r.head} --session ${r.session}`,
+  }));
+
   const archive = [
     ...(scan.archive ?? []).map((a) => ({ ...a, confirm: `node scripts/pm-registry.mjs archive --issue ${a.issue} --pr ${JSON.stringify(a.pr)}` })),
     ...doneSessions,
     // Phiên PM chat cũ (phiên con không được archive phiên cha, nên PM trực archive thay).
     ...(scan.fixed_archive ?? []).map((a) => ({ type: 'fixed', role: a.role, session: a.session, confirm: `node scripts/pm-registry.mjs archived-fixed --session ${a.session}` })),
   ];
-  return { ok: true, report: poLines.join('\n'), po_lines: poLines, pm_chat_lines: pmChatLines, sessions_to_open: sessions, archive, merged, tested, steps };
+  return { ok: true, report: poLines.join('\n'), po_lines: poLines, pm_chat_lines: pmChatLines, session_messages: sessionMessages, sessions_to_open: sessions, archive, merged, tested, steps };
 }

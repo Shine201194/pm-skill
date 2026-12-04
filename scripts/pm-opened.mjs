@@ -5,10 +5,12 @@
 //   node scripts/pm-opened.mjs conflict --pr N --head SHA --session session_X
 //   node scripts/pm-opened.mjs sprint   --sprint S1 --session session_X
 //   node scripts/pm-opened.mjs archived --session session_X
+//   node scripts/pm-opened.mjs relayed  --pr N --head SHA --session session_X   (đã send_message verdict FAIL vào phiên)
 import { parseArgs } from 'node:util';
 import { cliMain, isMain } from './lib/cli.mjs';
 import { archivedMarker, conflictOpenedMarkers, reviewOpenedMarkers, sprintOpenedMarker } from './lib/dispatch.mjs';
 import { createClient, PmError, REPO } from './lib/gh.mjs';
+import { relayedMarker } from './lib/relay.mjs';
 
 const R = `repos/${REPO}`;
 const REGISTRY = 47;
@@ -37,8 +39,11 @@ export async function runOpened(argv, { client = createClient() } = {}) {
     await comment(client, REGISTRY, `Đã mở phiên Opus cho mốc sprint ${v.sprint}.`, sprintOpenedMarker({ sprint: v.sprint, session: v.session }));
   } else if (cmd === 'archived') {
     await comment(client, REGISTRY, 'Đã archive phiên.', archivedMarker(v.session));
+  } else if (cmd === 'relayed') {
+    if (!/^[1-9]\d*$/.test(String(v.pr))) throw new PmError(`Giá trị không hợp lệ: --pr ${v.pr}`);
+    await comment(client, Number(v.pr), 'PM trực đã chuyển verdict FAIL của commit này vào phiên đang làm PR.', relayedMarker({ head: v.head, session: v.session }));
   } else {
-    throw new PmError(`Lệnh không hợp lệ: ${cmd ?? '(trống)'}. Dùng review, conflict, sprint hoặc archived`);
+    throw new PmError(`Lệnh không hợp lệ: ${cmd ?? '(trống)'}. Dùng review, conflict, sprint, archived hoặc relayed`);
   }
   return { ok: true, action: cmd, session: v.session };
 }

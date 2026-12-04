@@ -2,9 +2,9 @@
 // Một lệnh duy nhất của PM trực mỗi nhịp 30 phút (D-031, D-032):
 //   node scripts/pm-tick.mjs
 // quét → test (≤ 2 PR) → merge → nhắc hạn (mỗi giờ) → tổng kết (khi qua 00:00, một lần/ngày) → JSON
-//   {ok, report, po_lines, sessions_to_open[], archive[], merged[], tested[]}
+//   {ok, report, po_lines, pm_chat_lines[], session_messages[], sessions_to_open[], archive[], merged[], tested[]}
 // PM trực chỉ: in nguyên văn `report` (rỗng thì không in); mở từng phiên trong `sessions_to_open` đúng model/prompt
-// trong docs/PM.md rồi chạy `confirm` của mục đó; với mỗi mục `archive`: get_session, xong thì archive_session rồi `confirm`.
+// trong docs/PM.md rồi chạy `confirm` của mục đó; với mỗi `session_messages`: send_message rồi `confirm`; với mỗi mục `archive`: get_session, xong thì archive_session rồi `confirm`.
 // Lỗi: stderr "pm-tick: LỖI: ...", stdout {"ok":false,"error":...}, mã thoát 1 → PM trực in "Lỗi hệ thống: <error>".
 import { cliMain, isMain, rejectUnknownArgs } from './lib/cli.mjs';
 import { GAME_DIR } from './lib/paths.mjs';

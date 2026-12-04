@@ -98,3 +98,30 @@ describe('realDeps: dấu trạng thái trên #47', () => {
     expect((await deps(f).finishedSessions()).map((x) => x.session)).toEqual(['session_A']);
   });
 });
+
+describe('realDeps.failRelays: đọc sổ #47 + PR mở', () => {
+  it('trả PR có verdict FAIL trên head, khớp phiên trong sổ', async () => {
+    const { readFileSync } = await import('node:fs');
+    const body = readFileSync(new URL('./fixtures/registry-47.md', import.meta.url), 'utf8');
+    const { parseRegistry } = await import('../scripts/lib/registry-doc.mjs');
+    const row = parseRegistry(body).rows[0];
+    const H = 'd'.repeat(40);
+    const pr = { number: 900, head: { sha: H, ref: 'claude/x' }, base: { ref: 'main' }, user: { login: 'Shine201194' }, body: `Closes #${row.issue}`, created_at: iso(2) };
+    const client = {
+      get: async (path) => {
+        if (path === `${R}/issues/47`) return { body };
+        if (path === `${R}/git/ref/heads/main`) return { object: { sha: 'e'.repeat(40) } };
+        if (path === `${R}/pulls/900`) return pr;
+        throw new Error(`không dự kiến: ${path}`);
+      },
+      getAll: async (path) => {
+        if (path === `${R}/pulls?state=open`) return [pr];
+        if (path.startsWith(`${R}/issues/900/comments`)) return [{ user: { login: 'Shine201194' }, created_at: iso(1), html_url: 'u1', body: `x\n\n<!-- pm-verdict: FAIL sha=${H} -->\n<!-- pm-reviewer: opus -->` }];
+        if (path.startsWith(`${R}/pulls/900/`)) return [];
+        throw new Error(`không dự kiến: ${path}`);
+      },
+    };
+    const d = realDeps({ client, now: NOW, repoDir: '/x/', mods: {}, fileExists: () => false });
+    expect(await d.failRelays()).toEqual([{ pr: 900, head: H, session: row.session, url: 'u1' }]);
+  });
+});
