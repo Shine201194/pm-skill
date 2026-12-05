@@ -43,25 +43,37 @@ export async function runTick({ now = new Date(), deps }) {
   //   - Merge ngay PR đã sẵn sàng (runMerge tự kiểm lại điều kiện); main đổi thì đọc lại cổng trước khi chọn PR test.
   //   - Tối đa 2 PR test mỗi nhịp; ưu tiên PR đã review ĐẠT, chỉ cần test lại vì main đổi; sau đó cũ nhất trước.
   //   - Test xong PR nào thì đọc lại cổng và merge ngay, để PR kế tiếp được test trên main mới.
+  //   - Đọc lại cổng sau khi đã merge có guard: lỗi thì báo "Lỗi hệ thống", dừng test nhưng vẫn giữ kết quả merge (review PR #22).
   const merged = [];
+  const attempted = new Set(); // mỗi PR thử merge một lần mỗi nhịp
   const mergeReady = async () => {
-    for (const a of gate.actions.filter((x) => x.action === 'merge' && !merged.includes(x.pr))) {
+    for (const a of gate.actions.filter((x) => x.action === 'merge' && !attempted.has(x.pr))) {
+      attempted.add(a.pr);
       const r = await guard(`merge PR #${a.pr}`, () => deps.merge(a.pr));
       if (r?.merged) merged.push(a.pr);
       if (r?.merged && r.ruleChange) poLines.push(`Luật đã đổi: PR #${a.pr} ${r.ruleChange.title} (Opus duyệt) — xem #${RULE_REPORT_ISSUE}`);
       if (r?.merged && r.reportError) poLines.push(`Lỗi hệ thống: không đăng được PR #${a.pr} lên #${RULE_REPORT_ISSUE} (${r.reportError}) — PM chat đăng tay`);
     }
   };
+  const regate = async () => {
+    const next = await guard('đọc lại cổng', () => deps.gate());
+    if (next) gate = next;
+    return Boolean(next);
+  };
+  const actionOf = (n) => gate.actions.find((a) => a.pr === n)?.action;
+
   await mergeReady();
-  if (merged.length && gate.actions.some((a) => a.action === 'test')) gate = await deps.gate();
+  let gateOk = true;
+  if (merged.length && gate.actions.some((a) => a.action === 'test')) gateOk = await regate();
 
   const isReady = (a) => /^main đã đổi/.test(a.reason ?? '');
-  const queue = gate.actions.filter((a) => a.action === 'test');
+  const queue = gateOk ? gate.actions.filter((a) => a.action === 'test') : [];
   const toTest = [...queue.filter(isReady), ...queue.filter((a) => !isReady(a))].slice(0, MAX_TESTS_PER_TICK).map((a) => a.pr);
   const tested = [];
   for (const n of toTest) {
+    if (actionOf(n) !== 'test') continue; // main vừa đổi: PR có thể đã conflict/chờ
     await guard(`test PR #${n}`, async () => { await deps.test(n); tested.push(n); });
-    gate = await deps.gate();
+    if (!(await regate())) break;
     await mergeReady();
   }
 
