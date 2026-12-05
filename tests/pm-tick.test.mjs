@@ -56,6 +56,34 @@ describe('runTick: test và merge', () => {
     expect(w.calls.filter((c) => c[0] === 'test').map((c) => c[1])).toEqual([5, 6]);
     expect(out.ok).toBe(true);
   });
+  it('ưu tiên test PR đã review ĐẠT (chỉ cần test lại vì main đổi), rồi mới tới PR cũ hơn (04/12: #161 chờ 2 nhịp)', async () => {
+    const fresh = { reason: 'chưa có pm-test cho head' };
+    const ready = { reason: 'main đã đổi kể từ lần test gần nhất' };
+    const w = world({ gates: [emptyGate([act(5, 'test', fresh), act(6, 'test', fresh), act(9, 'test', ready)])] });
+    await runTick({ now: AT_45, deps: w.deps });
+    expect(w.calls.filter((c) => c[0] === 'test').map((c) => c[1])).toEqual([9, 5]);
+  });
+  it('test xong PR nào merge ngay PR đó, rồi mới test PR kế tiếp trên main mới (2 merge mỗi nhịp)', async () => {
+    const ready = { reason: 'main đã đổi kể từ lần test gần nhất' };
+    const w = world({ gates: [
+      emptyGate([act(5, 'test', ready), act(6, 'test', ready)]),
+      emptyGate([act(5, 'merge'), act(6, 'test', ready)]),
+      emptyGate([act(6, 'merge')]),
+    ] });
+    const out = await runTick({ now: AT_45, deps: w.deps });
+    expect(w.calls.filter((c) => ['test', 'gate', 'merge'].includes(c[0]))).toEqual([['gate'], ['test', 5], ['gate'], ['merge', 5], ['test', 6], ['gate'], ['merge', 6]]);
+    expect(out.merged).toEqual([5, 6]);
+  });
+  it('PR đã sẵn sàng merge thì merge TRƯỚC khi test PR khác; main đổi thì đọc lại cổng rồi mới chọn PR test', async () => {
+    const w = world({ gates: [
+      emptyGate([act(2, 'merge'), act(3, 'test')]),
+      emptyGate([act(3, 'test')]),
+      emptyGate([act(3, 'merge')]),
+    ] });
+    const out = await runTick({ now: AT_45, deps: w.deps });
+    expect(w.calls.filter((c) => ['test', 'gate', 'merge'].includes(c[0]))).toEqual([['gate'], ['merge', 2], ['gate'], ['test', 3], ['gate'], ['merge', 3]]);
+    expect(out.merged).toEqual([2, 3]);
+  });
   it('conflict/notify → nhắc tác giả; takeover → chỉ gắn nhãn (phiên việc cho PR đến từ scan.needs_session)', async () => {
     const w = world({ gates: [emptyGate([act(3, 'conflict'), act(4, 'notify', { kind: 'protected' }), act(8, 'takeover')])] });
     const out = await runTick({ now: AT_45, deps: w.deps });
