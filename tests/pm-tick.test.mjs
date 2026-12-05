@@ -56,6 +56,60 @@ describe('runTick: test và merge', () => {
     expect(w.calls.filter((c) => c[0] === 'test').map((c) => c[1])).toEqual([5, 6]);
     expect(out.ok).toBe(true);
   });
+  it('ưu tiên test PR đã review ĐẠT (chỉ cần test lại vì main đổi), rồi mới tới PR cũ hơn (04/12: #161 chờ 2 nhịp)', async () => {
+    const fresh = { reason: 'chưa có pm-test cho head' };
+    const ready = { reason: 'main đã đổi kể từ lần test gần nhất' };
+    const w = world({ gates: [emptyGate([act(5, 'test', fresh), act(6, 'test', fresh), act(9, 'test', ready)])] });
+    await runTick({ now: AT_45, deps: w.deps });
+    expect(w.calls.filter((c) => c[0] === 'test').map((c) => c[1])).toEqual([9, 5]);
+  });
+  it('test xong PR nào merge ngay PR đó, rồi mới test PR kế tiếp trên main mới (2 merge mỗi nhịp)', async () => {
+    const ready = { reason: 'main đã đổi kể từ lần test gần nhất' };
+    const w = world({ gates: [
+      emptyGate([act(5, 'test', ready), act(6, 'test', ready)]),
+      emptyGate([act(5, 'merge'), act(6, 'test', ready)]),
+      emptyGate([act(6, 'merge')]),
+    ] });
+    const out = await runTick({ now: AT_45, deps: w.deps });
+    expect(w.calls.filter((c) => ['test', 'gate', 'merge'].includes(c[0]))).toEqual([['gate'], ['test', 5], ['gate'], ['merge', 5], ['test', 6], ['gate'], ['merge', 6]]);
+    expect(out.merged).toEqual([5, 6]);
+  });
+  it('PR đã sẵn sàng merge thì merge TRƯỚC khi test PR khác; main đổi thì đọc lại cổng rồi mới chọn PR test', async () => {
+    const w = world({ gates: [
+      emptyGate([act(2, 'merge'), act(3, 'test')]),
+      emptyGate([act(3, 'test')]),
+      emptyGate([act(3, 'merge')]),
+    ] });
+    const out = await runTick({ now: AT_45, deps: w.deps });
+    expect(w.calls.filter((c) => ['test', 'gate', 'merge'].includes(c[0]))).toEqual([['gate'], ['merge', 2], ['gate'], ['test', 3], ['gate'], ['merge', 3]]);
+    expect(out.merged).toEqual([2, 3]);
+  });
+  it('đọc lại cổng lỗi SAU khi đã merge → không ném, vẫn giữ dòng "Luật đã đổi" và "Lỗi hệ thống: đọc lại cổng" (review PR #22)', async () => {
+    const w = world({ gates: [emptyGate([act(2, 'merge'), act(3, 'test', { reason: 'main đã đổi kể từ lần test gần nhất' })])] });
+    let g = 0;
+    w.deps.gate = async () => { w.calls.push(['gate']); if (g++ > 0) throw new Error('gh 502'); return emptyGate([act(2, 'merge'), act(3, 'test', { reason: 'main đã đổi kể từ lần test gần nhất' })]); };
+    w.deps.merge = async (n) => { w.calls.push(['merge', n]); return { ok: true, merged: true, pr: n, ruleChange: { title: 'luật X' } }; };
+    const out = await runTick({ now: AT_45, deps: w.deps });
+    expect(out.merged).toEqual([2]);
+    expect(out.po_lines.some((l) => l.startsWith('Luật đã đổi: PR #2'))).toBe(true);
+    expect(out.po_lines.some((l) => l.startsWith('Lỗi hệ thống: đọc lại cổng'))).toBe(true);
+    expect(w.calls.filter((c) => c[0] === 'test')).toEqual([]);
+  });
+  it('merge không thành (merged:false hoặc lỗi) → chỉ thử một lần mỗi nhịp', async () => {
+    const w = world({ gates: [emptyGate([act(4, 'merge'), act(5, 'test')]), emptyGate([act(4, 'merge')])], fail: { merge: 'HTTP 405' } });
+    const out = await runTick({ now: AT_45, deps: w.deps });
+    expect(w.calls.filter((c) => c[0] === 'merge')).toHaveLength(1);
+    expect(out.po_lines.filter((l) => l.startsWith('Lỗi hệ thống: merge PR #4'))).toHaveLength(1);
+  });
+  it('PR thứ hai không còn là "test" sau khi main đổi (vd conflict) → không test', async () => {
+    const ready = { reason: 'main đã đổi kể từ lần test gần nhất' };
+    const w = world({ gates: [
+      emptyGate([act(5, 'test', ready), act(6, 'test', ready)]),
+      emptyGate([act(5, 'merge'), act(6, 'conflict')]),
+    ] });
+    await runTick({ now: AT_45, deps: w.deps });
+    expect(w.calls.filter((c) => c[0] === 'test').map((c) => c[1])).toEqual([5]);
+  });
   it('conflict/notify → nhắc tác giả; takeover → chỉ gắn nhãn (phiên việc cho PR đến từ scan.needs_session)', async () => {
     const w = world({ gates: [emptyGate([act(3, 'conflict'), act(4, 'notify', { kind: 'protected' }), act(8, 'takeover')])] });
     const out = await runTick({ now: AT_45, deps: w.deps });
