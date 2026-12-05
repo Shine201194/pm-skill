@@ -199,9 +199,9 @@ const GIT_SAFE = { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'core.fsmonitor', GI
 const CA_VARS = ['NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'CURL_CA_BUNDLE', 'REQUESTS_CA_BUNDLE'];
 
 /** Test PR #number trên (origin/main + PR). `repoDir` = bản clone đang chạy script. */
-// Ngân sách 800 giây (04/12): bộ e2e 303 test mất ~490/560 giây trong sandbox và bị cắt ở phiên PM trực chậm hơn.
-// pm-tick chạy nền (không vướng giới hạn 600 giây của lệnh tiền cảnh); 2 PR/nhịp × 800 giây vẫn dưới 30 phút.
-export async function runTest({ client, number, repoDir, cacheRoot = join(tmpdir(), 'pm-gate-deps'), run = sh, budgetMs = 800_000, log = (m) => process.stderr.write(`pm-gate: ${m}\n`), env: parentEnv = process.env }) {
+// Ngân sách mặc định 1200 giây (05/12: bộ e2e 324 test mất 10–13 phút ở phiên PM trực). pm-tick truyền ngân sách
+// theo phần còn lại của nhịp (tick.mjs: TICK_TEST_BUDGET_MS) để cả nhịp dưới 30 phút.
+export async function runTest({ client, number, repoDir, cacheRoot = join(tmpdir(), 'pm-gate-deps'), run = sh, budgetMs = 1_200_000, log = (m) => process.stderr.write(`pm-gate: ${m}\n`), env: parentEnv = process.env }) {
   const started = Date.now();
   const detail = await client.get(`${R}/pulls/${number}`);
   if (detail?.state !== 'open') throw new PmError(`PR #${number} không còn mở`);
@@ -274,7 +274,7 @@ export async function runTest({ client, number, repoDir, cacheRoot = join(tmpdir
       if (check.code !== 0) result = { check: { ok: false, tail: check.tail }, e2e: null };
       else {
         log(`#${number}: playwright`);
-        const pw = await inSandbox('npx', ['playwright', 'test', '--workers', String(Math.max(3, availableParallelism())), '--reporter=json', '--trace', 'off'], { env: { PLAYWRIGHT_JSON_OUTPUT_NAME: out }, timeoutMs: left() });
+        const pw = await inSandbox('npx', ['playwright', 'test', '--workers', String(Math.min(8, Math.max(3, availableParallelism()))), '--reporter=json', '--trace', 'off'], { env: { PLAYWRIGHT_JSON_OUTPUT_NAME: out }, timeoutMs: left() });
         // File kết quả do code PR có thể ghi: chỉ đọc nếu là file thường (không theo symlink), rồi parse JSON.
         if (!existsSync(out) || !lstatSync(out).isFile()) throw new PmError(`Playwright không tạo báo cáo (mã ${pw.code}): ${pw.tail.trim().split('\n').slice(-3).join(' | ')}`);
         result = { check: { ok: true }, e2e: parsePlaywrightJson(JSON.parse(readFileSync(out, 'utf8'))) };

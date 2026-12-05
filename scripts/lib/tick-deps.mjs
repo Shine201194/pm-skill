@@ -32,7 +32,7 @@ export function realDeps({ client, now = new Date(), repoDir, mods, fileExists =
     gate: () => runGate({ client, now }),
     notify: (number) => runNotify({ client, number, now }),
     takeover: (number) => runTakeover({ client, number, now }),
-    test: (number) => runTest({ client, number, repoDir }),
+    test: (number, budgetMs) => runTest({ client, number, repoDir, ...(budgetMs ? { budgetMs } : {}) }),
     merge: (number) => runMerge({ client, number, now }),
     marker: (number, marker) => postMarker({ client, number, marker, text: 'Cần PO quyết (PM trực đã báo trong phiên PM trực).' }),
     deadlines: () => mods.runDeadlines({ client, now }),
