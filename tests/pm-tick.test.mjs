@@ -110,6 +110,22 @@ describe('runTick: test và merge', () => {
     await runTick({ now: AT_45, deps: w.deps });
     expect(w.calls.filter((c) => c[0] === 'test').map((c) => c[1])).toEqual([5]);
   });
+  it('ngân sách test cả nhịp 1500 giây: PR đầu tối đa 1200 giây, PR sau nhận phần còn lại; còn < 600 giây thì để nhịp sau (05/12)', async () => {
+    const mk = (spent) => {
+      let t = 0;
+      const w = world({ gates: [emptyGate([act(5, 'test'), act(6, 'test')])] });
+      const budgets = [];
+      w.deps.clock = () => t;
+      w.deps.test = async (n, budgetMs) => { budgets.push([n, budgetMs]); t += spent; };
+      return { w, budgets };
+    };
+    const a = mk(900_000);
+    await runTick({ now: AT_45, deps: a.w.deps });
+    expect(a.budgets).toEqual([[5, 1_200_000], [6, 600_000]]);
+    const b = mk(1_100_000);
+    await runTick({ now: AT_45, deps: b.w.deps });
+    expect(b.budgets).toEqual([[5, 1_200_000]]);
+  });
   it('conflict/notify → nhắc tác giả; takeover → chỉ gắn nhãn (phiên việc cho PR đến từ scan.needs_session)', async () => {
     const w = world({ gates: [emptyGate([act(3, 'conflict'), act(4, 'notify', { kind: 'protected' }), act(8, 'takeover')])] });
     const out = await runTick({ now: AT_45, deps: w.deps });

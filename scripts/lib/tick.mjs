@@ -5,6 +5,11 @@ import { vnDayKey } from './time.mjs';
 import { RULE_REPORT_ISSUE } from './gh.mjs';
 
 export const MAX_TESTS_PER_TICK = 2;
+// Ngân sách test cả nhịp (05/12: bộ e2e 324 test mất 10–13 phút ở phiên PM trực, ngân sách 800 giây/PR bị cắt).
+// Nhịp chạy nền (giới hạn mặc định 30 phút): tổng thời gian test ≤ 1500 giây (chừa ~5 phút cho quét, merge, nhắc hạn); mỗi PR ≤ 1200 giây; còn < 600 giây thì để nhịp sau.
+export const TICK_TEST_BUDGET_MS = 1_500_000;
+export const MAX_TEST_MS = 1_200_000;
+export const MIN_TEST_MS = 600_000;
 const MODEL_NAME = { opus: 'Opus', sonnet: 'Sonnet' };
 const errText = (e) => String(e?.message ?? e);
 
@@ -70,9 +75,13 @@ export async function runTick({ now = new Date(), deps }) {
   const queue = gateOk ? gate.actions.filter((a) => a.action === 'test') : [];
   const toTest = [...queue.filter(isReady), ...queue.filter((a) => !isReady(a))].slice(0, MAX_TESTS_PER_TICK).map((a) => a.pr);
   const tested = [];
+  const clock = deps.clock ?? (() => Date.now());
+  const testStart = clock();
   for (const n of toTest) {
     if (actionOf(n) !== 'test') continue; // main vừa đổi: PR có thể đã conflict/chờ
-    await guard(`test PR #${n}`, async () => { await deps.test(n); tested.push(n); });
+    const left = TICK_TEST_BUDGET_MS - (clock() - testStart);
+    if (left < MIN_TEST_MS) break; // không đủ giờ: nhịp sau test
+    await guard(`test PR #${n}`, async () => { await deps.test(n, Math.min(MAX_TEST_MS, left)); tested.push(n); });
     if (!(await regate())) break;
     await mergeReady();
   }
