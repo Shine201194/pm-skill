@@ -24,9 +24,10 @@ export const PROTECTED = /^\.github\//;
 export const DEPS_PATHS = /^(package\.json|package-lock\.json|npm-shrinkwrap\.json|\.npmrc)$/;
 // Định nghĩa docs-only (như ci.yml cũ, đã xóa, D-031): MỌI file phải khớp thì mới được bỏ qua test và review (Opus review #79).
 export const DOCS_PATHS = /^(docs\/|public\/assets\/)|\.md$/;
-// D-035 (PO 03/12): PR đổi hình ảnh hoặc màn hình game phải được Opus chấm cạnh concept (≥ 90%) trước khi merge.
-// Asset nhỏ (icon, cây trồng): Sonnet chấm hình ảnh được; bố cục/màn hình và asset lớn: Opus (PO 03/12, phương án B).
-export const SMALL_ASSET_PATHS = /^public\/assets\/(icon-|crop-)[^/]*\.(png|svg|webp)$/;
+// D-035: PR đổi hình ảnh hoặc màn hình game phải được chấm cạnh concept trước khi merge.
+// PO 09/12: Sonnet chấm; Opus khi Sonnet ghi pm-needs-opus, từ vòng 3, hoặc PR có file khó/luật.
+/** Số lần FAIL (head khác nhau) trước khi vòng chấm hình kế tiếp dùng Opus (PO 09/12). */
+export const VISUAL_OPUS_AFTER_FAILS = 2;
 export const VISUAL_PATHS = /^(public\/assets\/(?!.*\.md$)|src\/game\/(scenes|ui|field)\/)/;
 
 /** Chọn người duyệt AI (D-030): Opus cho core/scripts/package/luật hoặc PR của PM; Sonnet cho phần còn lại. */
@@ -130,7 +131,6 @@ export function decideGate(pr, ctx) {
   const touchesCode = !docsOnly; // mọi thứ không phải tài liệu/asset đi luồng test → review → merge
   const touchesRules = files.some((f) => RULE_PATHS.test(f));
   const touchesVisual = files.some((f) => VISUAL_PATHS.test(f));
-  const visualNeedsOpus = files.some((f) => VISUAL_PATHS.test(f) && !SMALL_ASSET_PATHS.test(f));
   const { tests, verdicts, askPo } = parseMarkers(pr.comments);
 
   if (pr.draft) return wait('draft');
@@ -200,8 +200,12 @@ export function decideGate(pr, ctx) {
 
   // Người duyệt bắt buộc (D-032, PO 03/12): PR của PM (Sonnet hay Opus viết) → Opus duyệt; PR dev → Sonnet, phần khó/quan trọng
   // (core, scripts, package, file luật, file cấu hình), PR dev bị PM nhận lại, hoặc Sonnet ghi "cần Opus" → Opus.
-  const escalated = verdicts.some((v) => v.sha === head && v.needsOpus) || (taken && failShas.size >= MAX_FAILS);
-  const reviewer = touchesRules || visualNeedsOpus || escalated ? 'opus' : pickReviewer(files, { isPmPr: pmPr });
+  // Chấm hình ảnh (PO 09/12): Sonnet chấm; Opus khi Sonnet ghi cần Opus hoặc từ vòng thứ 3 (đã FAIL trên 2 head khác).
+  // Đếm FAIL trên các head KHÁC head hiện tại; head hiện tại bị FAIL thì vẫn cần Opus (review #27: Sonnet PASS đến muộn không được lách).
+  const otherFails = [...failShas].filter((sha) => sha !== head).length;
+  const visualRound3 = touchesVisual && otherFails >= VISUAL_OPUS_AFTER_FAILS;
+  const escalated = verdicts.some((v) => v.sha === head && v.needsOpus) || (taken && failShas.size >= MAX_FAILS) || visualRound3;
+  const reviewer = touchesRules || escalated ? 'opus' : pickReviewer(files, { isPmPr: pmPr });
   const satisfied = (v) => v.reviewer === 'opus' || (reviewer === 'sonnet' && !v.needsOpus);
   const last = latest(verdicts.filter((v) => v.sha === head && satisfied(v)));
   // Dấu chống mở trùng chỉ tính cho đúng người duyệt cần: Sonnet xong rồi nâng lên Opus thì mở Opus ngay (PR #103).

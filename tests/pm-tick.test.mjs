@@ -202,6 +202,21 @@ describe('runTick: mở phiên (sessions_to_open), không mở trùng', () => {
   });
 });
 
+describe('runTick: mỗi lần chỉ một phiên mốc sprint (vụ 09/12 mở S3, S4, S5 cùng lúc)', () => {
+  const due = [{ sprint: 'S3', version: 'v0.4', has_pr: false }, { sprint: 'S4', version: 'v0.5', has_pr: false }, { sprint: 'S5', version: 'v0.6', has_pr: false }];
+  it('nhiều sprint quá hạn: chỉ mở sprint sớm nhất', async () => {
+    const out = await runTick({ now: AT_45, deps: world({ scan: emptyScan({ sprint_review_due: due }) }).deps });
+    expect(out.sessions_to_open.filter((x) => x.type === 'sprint').map((x) => x.sprint)).toEqual(['S3']);
+  });
+  it('sprint sớm nhất đang làm (đã có dấu hoặc PR) → không mở sprint sau', async () => {
+    const w = world({ scan: emptyScan({ sprint_review_due: due }) });
+    w.deps.sprintDispatched = async (s) => s === 'S3';
+    expect((await runTick({ now: AT_45, deps: w.deps })).sessions_to_open.filter((x) => x.type === 'sprint')).toEqual([]);
+    const w2 = world({ scan: emptyScan({ sprint_review_due: [{ ...due[0], has_pr: true }, due[1]] }) });
+    expect((await runTick({ now: AT_45, deps: w2.deps })).sessions_to_open.filter((x) => x.type === 'sprint')).toEqual([]);
+  });
+});
+
 describe('runTick: báo cáo cho PO (in trong phiên PM trực)', () => {
   it('không có gì → báo cáo rỗng', async () => {
     const out = await runTick({ now: AT_45, deps: world().deps });

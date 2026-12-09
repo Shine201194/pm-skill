@@ -108,14 +108,16 @@ export async function runTick({ now = new Date(), deps }) {
       confirm: `node scripts/pm-registry.mjs add-session --issue ${i.number} --session ${SID} --model sonnet`,
     });
   }
-  for (const s of (scan.sprint_review_due ?? []).filter((x) => !x.has_pr)) {
+  // Mỗi lần chỉ một phiên mốc sprint, theo thứ tự (09/12: sau đợt tạm dừng pm-tick mở S3, S4, S5 cùng lúc, review trùng nhau).
+  for (const s of scan.sprint_review_due ?? []) {
+    if (s.has_pr) break;
     const done = await guard(`đọc dấu mốc sprint ${s.sprint}`, () => deps.sprintDispatched(s.sprint));
-    if (done === false) {
-      sessions.push({
-        type: 'sprint', sprint: s.sprint, version: s.version, model: 'opus', title: `Mốc sprint ${s.sprint}`, prompt: 'sprint',
-        confirm: `node scripts/pm-opened.mjs sprint --sprint ${s.sprint} --session ${SID}`,
-      });
-    }
+    if (done !== false) break;
+    sessions.push({
+      type: 'sprint', sprint: s.sprint, version: s.version, model: 'opus', title: `Mốc sprint ${s.sprint}`, prompt: 'sprint',
+      confirm: `node scripts/pm-opened.mjs sprint --sprint ${s.sprint} --session ${SID}`,
+    });
+    break;
   }
 
   // Phiên review/mốc sprint đã xong việc → archive (PM trực kiểm get_session không còn chạy rồi mới archive, rồi chạy confirm).
