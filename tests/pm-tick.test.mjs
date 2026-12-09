@@ -11,7 +11,7 @@ const emptyGate = (actions = []) => ({ ok: true, main: 'm1', actions, waiting: [
 const act = (pr, action, extra = {}) => ({ pr, title: `PR ${pr}`, author: 'luthecat0202', action, reason: 'x', ...extra });
 
 /** Dựng deps giả: ghi lại thứ tự gọi; `gates` là danh sách kết quả lần lượt của gate (lần 2 sau khi test). */
-function world({ scan = emptyScan(), gates = [emptyGate()], daily = { done: true, lines: ['📅 Tổng kết ngày 02/12/2026'] }, fail = {}, finished = [], deadlines = { ok: true, ops: [] }, relays = [] } = {}) {
+function world({ scan = emptyScan(), gates = [emptyGate()], daily = { done: true, lines: ['📅 Tổng kết ngày 02/12/2026'] }, fail = {}, finished = [], deadlines = { ok: true, ops: [] }, relays = [], wake = [] } = {}) {
   const calls = [];
   const log = (name, ...a) => { calls.push([name, ...a]); if (fail[name]) throw new Error(fail[name]); };
   let g = 0;
@@ -31,6 +31,7 @@ function world({ scan = emptyScan(), gates = [emptyGate()], daily = { done: true
     sprintDispatched: async (name) => { log('sprintDispatched', name); return false; },
     finishedSessions: async () => { log('finishedSessions'); return finished; },
     failRelays: async () => { log('failRelays'); return relays; },
+    wakeCandidates: async () => { log('wakeCandidates'); return wake; },
   };
   return { deps, calls, names: () => calls.map((c) => c[0]) };
 }
@@ -39,7 +40,7 @@ describe('runTick: thứ tự', () => {
   it('quét → gate → test → gate lại → merge → nhắc hạn (nhịp :15) → tổng kết (nếu chưa)', async () => {
     const w = world({ gates: [emptyGate([act(1, 'test')]), emptyGate([act(1, 'merge')])], daily: { done: false, lines: ['L1'] } });
     await runTick({ now: AFTER_MIDNIGHT, deps: w.deps });
-    expect(w.names().filter((n) => !['dailyDone'].includes(n))).toEqual(['scan', 'applyScan', 'gate', 'test', 'gate', 'merge', 'finishedSessions', 'deadlines', 'daily', 'markDaily', 'failRelays']);
+    expect(w.names().filter((n) => !['dailyDone'].includes(n))).toEqual(['scan', 'applyScan', 'gate', 'test', 'gate', 'merge', 'finishedSessions', 'deadlines', 'daily', 'markDaily', 'failRelays', 'wakeCandidates']);
   });
   it('không có test nào thì không gate lần 2', async () => {
     const w = world({ gates: [emptyGate([act(2, 'merge')])] });
@@ -376,5 +377,22 @@ describe('runTick: chuyển "Lỗi hệ thống" / "Cần anh quyết" sang PM c
     const w = world({ daily: { done: false, lines: ['📅 Tổng kết ngày'] }, deadlines: { ok: true, ops: [], po_lines: ['Cần anh: #5 quá hạn 2 giờ'] } });
     const out = await runTick({ now: AT_15, deps: w.deps });
     expect(out.pm_chat_lines).toEqual([]);
+  });
+});
+
+describe('runTick: đánh thức phiên kẹt sau khi hết hạn mức (PO 09/12)', () => {
+  const wake = [{ session: 'session_A', label: 'PM #40', woken: 0 }, { session: 'session_B', label: 'Mốc sprint S4', woken: 2 }];
+  it('nhịp :15: wake_check cho mỗi phiên đang mở; quá 2 lần nhắn thì exhausted', async () => {
+    const out = await runTick({ now: AT_15, deps: world({ wake }).deps });
+    expect(out.wake_check).toEqual([
+      expect.objectContaining({ session: 'session_A', label: 'PM #40', exhausted: false, confirm: 'node scripts/pm-opened.mjs woke --session session_A', message: expect.stringMatching(/làm tiếp/) }),
+      expect.objectContaining({ session: 'session_B', exhausted: true }),
+    ]);
+  });
+  it('nhịp :45 không kiểm; lỗi đọc danh sách thì báo Lỗi hệ thống, không dừng nhịp', async () => {
+    expect((await runTick({ now: AT_45, deps: world({ wake }).deps })).wake_check).toEqual([]);
+    const out = await runTick({ now: AT_15, deps: world({ wake, fail: { wakeCandidates: 'HTTP 500' } }).deps });
+    expect(out.wake_check).toEqual([]);
+    expect(out.report).toMatch(/Lỗi hệ thống: đọc phiên cần kiểm kẹt: HTTP 500/);
   });
 });

@@ -5,6 +5,8 @@ import { vnDayKey } from './time.mjs';
 import { RULE_REPORT_ISSUE } from './gh.mjs';
 
 export const MAX_TESTS_PER_TICK = 2;
+/** Số lần tối đa nhắn "làm tiếp" vào một phiên kẹt trước khi báo PO (PO 09/12). */
+export const MAX_WAKES = 2;
 // Ngân sách test cả nhịp (05/12: bộ e2e 324 test mất 10–13 phút ở phiên PM trực, ngân sách 800 giây/PR bị cắt).
 // Nhịp chạy nền (giới hạn mặc định 30 phút): tổng thời gian test ≤ 1500 giây (chừa ~5 phút cho quét, merge, nhắc hạn); mỗi PR ≤ 1200 giây; còn < 600 giây thì để nhịp sau.
 export const TICK_TEST_BUDGET_MS = 1_500_000;
@@ -161,11 +163,26 @@ export async function runTick({ now = new Date(), deps }) {
     pmChatLines.push(...poLines.filter((l) => /^(Lỗi hệ thống|Cần anh quyết):/.test(l)).map((l) => `PM trực chuyển: ${l}`));
   }
 
+  // 10. Phiên kẹt (PO 09/12): hết hạn mức giữa lượt thì phiên việc/mốc sprint không tự chạy lại. Mỗi giờ (:15) đưa danh sách
+  //     phiên đang mở; PM trực get_session từng phiên, chỉ phiên có lượt cuối lỗi (status_bucket failed) mới nhắn `message`
+  //     rồi chạy `confirm`; `exhausted` (đã nhắn MAX_WAKES lần) thì báo PO thay vì nhắn.
+  const wakeCheck = [];
+  if (now.getUTCMinutes() < 30) {
+    const list = (await guard('đọc phiên cần kiểm kẹt', () => deps.wakeCandidates())) ?? [];
+    for (const w of list) {
+      wakeCheck.push({
+        session: w.session, label: w.label, exhausted: (w.woken ?? 0) >= MAX_WAKES,
+        message: 'PM trực: lượt trước của phiên này dừng giữa chừng (thường do hết hạn mức). Hạn mức đã mở lại: commit + push phần đang làm, rồi làm tiếp đúng việc đang dở theo prompt ban đầu.',
+        confirm: `node scripts/pm-opened.mjs woke --session ${w.session}`,
+      });
+    }
+  }
+
   const archive = [
     ...(scan.archive ?? []).map((a) => ({ ...a, confirm: `node scripts/pm-registry.mjs archive --issue ${a.issue} --pr ${JSON.stringify(a.pr)}` })),
     ...doneSessions,
     // Phiên PM chat cũ (phiên con không được archive phiên cha, nên PM trực archive thay).
     ...(scan.fixed_archive ?? []).map((a) => ({ type: 'fixed', role: a.role, session: a.session, confirm: `node scripts/pm-registry.mjs archived-fixed --session ${a.session}` })),
   ];
-  return { ok: true, report: poLines.join('\n'), po_lines: poLines, pm_chat_lines: pmChatLines, session_messages: sessionMessages, sessions_to_open: sessions, archive, merged, tested, steps };
+  return { ok: true, report: poLines.join('\n'), po_lines: poLines, pm_chat_lines: pmChatLines, session_messages: sessionMessages, sessions_to_open: sessions, archive, wake_check: wakeCheck, merged, tested, steps };
 }

@@ -23,6 +23,11 @@ describe('pm-opened: đăng dấu SAU khi mở/archive phiên thành công (D-03
     expect(f.posts[0][1]).toContain('<!-- pm-session-open conflict pr=116 sha=abc1 session=session_K -->');
     expect(f.posts[1][1]).toContain('<!-- pm-conflict-dispatch sha=abc1 session=session_K -->');
   });
+  it('woke: dấu đã nhắn phiên kẹt trên #47', async () => {
+    const f = fake();
+    await runOpened(['woke', '--session', 'session_W'], { client: f.client });
+    expect(f.posts).toEqual([[`${R}/issues/47/comments`, expect.stringContaining('<!-- pm-woke session=session_W -->')]]);
+  });
   it('sprint và archived: chỉ đăng lên #47', async () => {
     const f = fake();
     await runOpened(['sprint', '--sprint', 'S1', '--session', 'session_Y'], { client: f.client });
