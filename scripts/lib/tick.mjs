@@ -116,7 +116,7 @@ export async function runTick({ now = new Date(), deps }) {
     const done = await guard(`đọc dấu mốc sprint ${s.sprint}`, () => deps.sprintDispatched(s.sprint));
     if (done !== false) break;
     sessions.push({
-      type: 'sprint', sprint: s.sprint, version: s.version, model: 'opus', title: `Mốc sprint ${s.sprint}`, prompt: 'sprint',
+      type: 'sprint', sprint: s.sprint, version: s.version, model: 'sonnet', effort: 'high', title: `Mốc sprint ${s.sprint}`, prompt: 'sprint',
       confirm: `node scripts/pm-opened.mjs sprint --sprint ${s.sprint} --session ${SID}`,
     });
     break;

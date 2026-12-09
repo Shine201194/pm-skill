@@ -118,7 +118,7 @@ const hasMarker = (comments, marker) => (comments ?? []).filter((c) => isTrusted
 
 /**
  * pr: {number, author, headRef, headSha, draft, mergeableState, files[], comments[], reviews[], labels?[]}
- * ctx: {mainSha, now: Date}
+ * ctx: {mainSha, now: Date, docsOnlyBases?: Set<sha>}
  * → {action: 'conflict'|'resolve_conflict'|'notify'|'test'|'review'|'merge'|'takeover'|'ask_po'|'wait', reason, reviewer?, kind?, ruleChange?}
  */
 export function decideGate(pr, ctx) {
@@ -178,7 +178,9 @@ export function decideGate(pr, ctx) {
 
   // D-030: CHANGES_REQUESTED của dev KHÔNG chặn merge (Opus đọc làm tham khảo); không còn dev approve / 12 giờ.
   const forHead = tests.filter((t) => t.sha === head);
-  const lastTest = latest(forHead.filter((t) => t.base === ctx.mainSha));
+  // `docsOnlyBases`: các main cũ mà từ đó tới main hiện tại chỉ đổi tài liệu → kết quả test vẫn dùng được (PO 09/12).
+  const current = (b) => b === ctx.mainSha || Boolean(ctx.docsOnlyBases?.has(b));
+  const lastTest = latest(forHead.filter((t) => current(t.base)));
   if (touchesCode) {
     if (lastTest?.result === 'FAIL') return wait('test đỏ trên (head, main) hiện tại: tác giả sửa rồi push (hoặc PM chạy lại --test)');
     // Review cần pm-test PASS cho head (bất kể main lúc đó); nếu chưa có thì test trước.

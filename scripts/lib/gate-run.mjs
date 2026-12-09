@@ -1,7 +1,7 @@
 // Phần có I/O của cổng merge (Issue #78): đọc GitHub, chạy decideGate, thực thi merge / nhắc conflict.
 // Phần chạy test (worktree, npm, Playwright) nằm ở gate-test.mjs.
 import { PmError, REPO, RULE_REPORT_ISSUE } from './gh.mjs';
-import { decideGate, parseMarkers, reviewEffort, RULE_PATHS } from './gate.mjs';
+import { CODE_PATHS, decideGate, parseMarkers, reviewEffort, RULE_PATHS } from './gate.mjs';
 
 const R = `repos/${REPO}`;
 
@@ -37,10 +37,29 @@ export async function collectGateInput(client, { only } = {}) {
   return { mainSha, prs };
 }
 
+/** Tài liệu thuần cho việc giữ kết quả test: `docs/` hoặc `*.md`, không phải asset hay code. */
+const PURE_DOCS = (f) => /^docs\/|\.md$/.test(f) && !CODE_PATHS.test(f) && !/^public\//.test(f);
+
+/** Các main cũ (base của pm-test PASS) mà từ đó tới main hiện tại chỉ đổi tài liệu (PO 09/12). Lỗi API → coi như có đổi code. */
+async function docsOnlyBases(client, prs, mainSha) {
+  const bases = new Set(prs.flatMap((p) => parseMarkers(p.comments).tests.filter((t) => t.sha === p.headSha && t.result === 'PASS' && t.base !== mainSha).map((t) => t.base)));
+  const out = new Set();
+  await Promise.all([...bases].map(async (b) => {
+    try {
+      const cmp = await client.get(`${R}/compare/${b}...${mainSha}`);
+      // Tính cả tên cũ của file đổi tên (review #28: git mv src/x.ts docs/x.md); chỉ nhận khi main đi thẳng tiếp từ base.
+      const files = (cmp?.files ?? []).flatMap((f) => [f.filename, f.previous_filename].filter(Boolean).map(String));
+      if (cmp?.status === 'ahead' && files.length && (cmp.files ?? []).length < 300 && files.every(PURE_DOCS)) out.add(b);
+    } catch { /* không so được: test lại như cũ */ }
+  }));
+  return out;
+}
+
 /** In JSON: `actions` (trừ wait) cũ nhất trước, `waiting`. */
 export async function runGate({ client, now = new Date() }) {
   const { mainSha, prs } = await collectGateInput(client);
-  const decided = prs.map((p) => ({ p, d: decideGate(p, { mainSha, now }) }));
+  const same = await docsOnlyBases(client, prs, mainSha);
+  const decided = prs.map((p) => ({ p, d: decideGate(p, { mainSha, now, docsOnlyBases: same }) }));
   decided.sort((a, b) => new Date(a.p.createdAt) - new Date(b.p.createdAt) || a.p.number - b.p.number);
   const actions = decided.filter((x) => x.d.action !== 'wait').map(({ p, d }) => ({
     pr: p.number, title: p.title, author: p.author, action: d.action, reason: d.reason, head: p.headSha, ...(d.reviewer ? { reviewer: d.reviewer, effort: reviewEffort(p.fileStats, d.reviewer, d.visual) } : {}), ...(d.kind ? { kind: d.kind } : {}), ...(d.visual ? { visual: true } : {}),
@@ -53,7 +72,8 @@ async function loadOne(client, number, now) {
   const { mainSha, prs } = await collectGateInput(client, { only: number });
   const pr = prs[0];
   if (!pr) throw new PmError(`PR #${number} không có trong danh sách PR mở nhắm vào main`);
-  return { pr, mainSha, decision: decideGate(pr, { mainSha, now }) };
+  const same = await docsOnlyBases(client, [pr], mainSha);
+  return { pr, mainSha, decision: decideGate(pr, { mainSha, now, docsOnlyBases: same }) };
 }
 
 /** Issue PR đóng khi merge: Closes/Fixes/Resolves #n trong thân PR, hoặc nhánh `<login>/<n>-...` (PR #171 thiếu Closes nên #167 bị báo trễ nhầm, 09/12). */

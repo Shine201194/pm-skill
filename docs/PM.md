@@ -82,7 +82,7 @@ PR #<n> của "Vườn Nhỏ" đã CẦN SỬA 3 lần nên PM nhận lại (D-0
 ```
 PR #<n> của "Vườn Nhỏ" (PR của PM) đang conflict với main. Chỉ gỡ conflict, không đổi tính năng. Đọc AGENTS.md, docs/CODING_RULES.md. Checkout nhánh của PR, git fetch origin main && git merge origin/main (không rebase, không force-push). Giải conflict giữ ý định của CẢ HAI bên; npm ci, npm run check + npm run test:e2e xanh rồi commit merge và push lên chính nhánh đó. Nếu không chắc cách giữ cả hai bên (hai bên sửa cùng logic theo hướng khác nhau) hoặc test đỏ mà không rõ vì sao: KHÔNG push, bình luận trên PR các file conflict và lý do, rồi dừng (PM chat xử lý). Ký "— PM (Claude)".
 ```
-**Mốc sprint** (Opus; title `Mốc sprint S<N>`; mỗi lần chỉ một phiên, sprint sớm nhất trước — PO 09/12):
+**Mốc sprint** (Sonnet `high`; title `Mốc sprint S<N>`; mỗi lần chỉ một phiên, sprint sớm nhất trước — PO 09/12; mỗi sprint nên trùng một mốc PO nghiệm thu):
 ```
 Sprint S<N> của "Vườn Nhỏ" đã kết thúc. Đọc docs/PROCESS.md (mục Review code theo phiên bản), docs/SPRINTS.md, docs/ROADMAP.md. Làm: test tích hợp trên main (npm run check + npm run test:e2e); review toàn bộ code dev đã merge trong sprint → docs/reviews/v0.<N+1>.md (theo dev, mức, bằng chứng), kiểm public/assets/ASSETS.md đủ và đúng nguồn cho mọi asset mới; bài học vào docs/LESSONS.md; Issue sửa; tag v0.<N+1>; kế hoạch sprint sau (~75% năng lực) trong docs/SPRINTS.md và TẠO SẴN toàn bộ Issue của sprint đó (Độ khó, Bắt đầu, Hạn ISO; giao người hoặc "ai rảnh trước nhận"). Phát hiện bảo mật hoặc việc cần PO: nêu rõ trên Issue needs-po. Xong thì dừng.
 ```
@@ -123,4 +123,4 @@ Dấu trên #47 (chỉ tin của `Shine201194`; script chỉ đọc bình luận
 - **PO có thể vắng** (PO 04/12): mỗi giờ (nhịp :15) `pm-tick` chuyển các dòng "Lỗi hệ thống" / "Cần anh quyết" của nhịp đó vào `pm_chat_lines` (tiền tố "PM trực chuyển: "), script lỗi thì PM trực tự chuyển. PM chat nhận thì kiểm bằng dữ liệu thật (`gh api`, `list_events`, chạy lại), tự chọn cách sửa tối ưu, sửa xong báo PO, không chờ duyệt. Riêng phát hiện bảo mật và PR của PM CẦN SỬA lần 3: giữ nguyên chờ PO `/review`.
 
 ## Mô hình
-Script (0 token): `pm-tick`. Sonnet: PM trực, phiên việc, review PR dev phần UI/test/asset. Opus: PM chat, phiên mốc sprint, review PR dev phần khó/quan trọng và mọi PR của PM trên happy-farm, và PR `pm-skill` trừ PR nhỏ (Sonnet, xem mục Luật merge).
+Script (0 token): `pm-tick`. Sonnet: PM trực, phiên việc, phiên mốc sprint, review PR dev phần UI/test/asset. Opus: PM chat, review PR dev phần khó/quan trọng và mọi PR của PM trên happy-farm, và PR `pm-skill` trừ PR nhỏ (Sonnet, xem mục Luật merge).
