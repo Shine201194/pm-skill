@@ -67,9 +67,15 @@ export const linkedIssues = (pr) => {
 /** Link phiên claude.ai / dòng Claude-Session không được vào repo (PO 08/12). */
 export const SESSION_LINK = /claude-session:|claude\.ai\/code\/session_/i;
 /** Dòng `Claude-Session:` bỏ cả dòng; link phiên giữa câu chỉ bỏ phần `/session_…` (giữ chữ hợp lệ, review pm-skill #25). */
+const LINK = String.raw`(?:https?:\/\/)?(?:www\.)?claude\.ai\/code\/session_[\w-]*(?:[?#][^\s)>]*)?`;
 export const stripSessionLinks = (text) => String(text ?? '').split('\n')
   .filter((l) => !/^\s*claude-session:/i.test(l))
-  .map((l) => l.replace(/(https?:\/\/claude\.ai\/code)\/session_[A-Za-z0-9]+(?=\))/g, '$1').replace(/\s*https?:\/\/claude\.ai\/code\/session_[A-Za-z0-9]+/g, ''))
+  .map((l) => l
+    .replace(new RegExp(String.raw`\((https?:\/\/)?(www\.)?claude\.ai\/code\/session_[\w-]*(?:[?#][^\s)]*)?\)`, 'gi'), '(https://claude.ai/code)')
+    .replace(new RegExp(String.raw`\s*<${LINK}>`, 'gi'), '')
+    .replace(new RegExp(String.raw`\s*${LINK}`, 'gi'), ''))
+  // Chốt an toàn: dạng lạ còn sót thì bỏ cả dòng như bản cũ.
+  .filter((l) => !SESSION_LINK.test(l))
   .join('\n').replace(/\n{3,}/g, '\n\n').trimEnd();
 
 /** commit_message cho squash khi có commit chứa link phiên; undefined = để GitHub tự ghép như cũ. */
