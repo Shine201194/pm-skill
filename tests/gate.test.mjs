@@ -334,6 +334,14 @@ describe('decideGate: cổng chấm hình ảnh (D-035, PO 09/12: Sonnet chấm,
     expect(decideGate(devPr({ files: ['src/game/ui/topHud.ts'], comments }), ctx())).toMatchObject({ action: 'review', reviewer: 'opus', visual: true });
     expect(decideGate(devPr({ files: ['src/game/ui/topHud.ts'], comments: [testPass(), verdict('FAIL', { h: 'old1', ago: 5 })] }), ctx())).toMatchObject({ reviewer: 'sonnet' });
   });
+  it('Opus FAIL chính head hiện tại (vòng 3) rồi Sonnet PASS đến muộn → KHÔNG merge (review #27)', () => {
+    const comments = [testPass(), verdict('FAIL', { h: 'h1', ago: 6 }), verdict('FAIL', { h: 'h2', ago: 5 }), verdict('FAIL', { opus: true, ago: 3 }), verdict('PASS', { ago: 1 })];
+    expect(decideGate(devPr({ files: ['src/game/ui/topHud.ts'], comments }), ctx()).action).not.toBe('merge');
+  });
+  it('vòng 3: Opus PASS → merge', () => {
+    const comments = [testPass(), verdict('FAIL', { h: 'h1', ago: 6 }), verdict('FAIL', { h: 'h2', ago: 5 }), verdict('PASS', { opus: true, ago: 1 })];
+    expect(decideGate(devPr({ files: ['src/game/ui/topHud.ts'], comments }), ctx()).action).toBe('merge');
+  });
   it('PR hình ảnh lẫn file khó (core) vẫn Opus', () => {
     expect(decideGate(devPr({ files: ['src/game/ui/topHud.ts', 'src/core/economy.ts'], comments: [testPass()] }), ctx())).toMatchObject({ reviewer: 'opus', visual: true });
   });
