@@ -66,7 +66,17 @@ export const linkedIssues = (pr) => {
 
 /** Link phiên claude.ai / dòng Claude-Session không được vào repo (PO 08/12). */
 export const SESSION_LINK = /claude-session:|claude\.ai\/code\/session_/i;
-export const stripSessionLinks = (text) => String(text ?? '').split('\n').filter((l) => !SESSION_LINK.test(l)).join('\n').replace(/\n{3,}/g, '\n\n').trimEnd();
+/** Dòng `Claude-Session:` bỏ cả dòng; link phiên giữa câu chỉ bỏ phần `/session_…` (giữ chữ hợp lệ, review pm-skill #25). */
+const LINK = String.raw`(?:https?:\/\/)?(?:www\.)?claude\.ai\/code\/session_[\w-]*(?:[?#][^\s)>]*)?`;
+export const stripSessionLinks = (text) => String(text ?? '').split('\n')
+  .filter((l) => !/^\s*claude-session:/i.test(l))
+  .map((l) => l
+    .replace(new RegExp(String.raw`\((https?:\/\/)?(www\.)?claude\.ai\/code\/session_[\w-]*(?:[?#][^\s)]*)?\)`, 'gi'), '(https://claude.ai/code)')
+    .replace(new RegExp(String.raw`\s*<${LINK}>`, 'gi'), '')
+    .replace(new RegExp(String.raw`\s*${LINK}`, 'gi'), ''))
+  // Chốt an toàn: dạng lạ còn sót thì bỏ cả dòng như bản cũ.
+  .filter((l) => !SESSION_LINK.test(l))
+  .join('\n').replace(/\n{3,}/g, '\n\n').trimEnd();
 
 /** commit_message cho squash khi có commit chứa link phiên; undefined = để GitHub tự ghép như cũ. */
 async function cleanSquashMessage(client, number) {
@@ -80,7 +90,8 @@ async function cleanSquashMessage(client, number) {
 export async function runMerge({ client, number, now = new Date() }) {
   const { pr, decision } = await loadOne(client, number, now);
   if (decision.action !== 'merge') return { ok: true, merged: false, pr: number, action: decision.action, reason: decision.reason };
-  if (SESSION_LINK.test(pr.body)) await client.patch(`${R}/pulls/${number}`, { body: stripSessionLinks(pr.body) }).catch(() => {});
+  let bodyCleanError;
+  if (SESSION_LINK.test(pr.body)) await client.patch(`${R}/pulls/${number}`, { body: stripSessionLinks(pr.body) }).catch((e) => { bodyCleanError = e?.message ?? String(e); });
   const commitMessage = await cleanSquashMessage(client, number);
   await client.put(`${R}/pulls/${number}/merge`, { merge_method: 'squash', sha: pr.headSha, ...(commitMessage ? { commit_message: commitMessage } : {}) });
   // Merge bằng token không chạy tự động "Closes #N" của GitHub: tự đóng Issue liên quan.
@@ -93,7 +104,8 @@ export async function runMerge({ client, number, now = new Date() }) {
   }
   // Đã merge: lỗi khi đăng bình luận/Report không được làm mất kết quả merge (Opus review pm-skill #3).
   await client.post(`${R}/issues/${number}/comments`, `Cổng merge (phiên PM trực, D-030): ${decision.reason}. Đã squash merge.${closed.length ? ` Đã đóng ${closed.map((n) => `#${n}`).join(', ')}.` : ''}\n\n— PM (Claude)`).catch(() => {});
-  if (!decision.ruleChange) return { ok: true, merged: true, pr: number, reason: decision.reason, closed };
+  const extra = bodyCleanError ? { bodyCleanError } : {};
+  if (!decision.ruleChange) return { ok: true, merged: true, pr: number, reason: decision.reason, closed, ...extra };
   // D-034: đổi luật không cần PO chốt trước, nên mọi lần đổi phải hiện ra trên Rule Change Report.
   const ruleFiles = pr.files.filter((f) => RULE_PATHS.test(f));
   const opus = parseMarkers(pr.comments).verdicts.filter((v) => v.sha === pr.headSha && v.reviewer === 'opus' && v.result === 'PASS').at(-1);
@@ -107,7 +119,7 @@ export async function runMerge({ client, number, now = new Date() }) {
     `- Không đồng ý: nhắn PM chat "hoàn tác PR #${number}" (PM mở PR revert).`,
     '', '— PM (Claude)',
   ].join('\n')).catch((e) => { reportError = e?.message ?? String(e); });
-  return { ok: true, merged: true, pr: number, reason: decision.reason, closed, ruleChange: { title: pr.title, files: ruleFiles }, ...(reportError ? { reportError } : {}) };
+  return { ok: true, merged: true, pr: number, reason: decision.reason, closed, ruleChange: { title: pr.title, files: ruleFiles }, ...extra, ...(reportError ? { reportError } : {}) };
 }
 
 const NUDGES = {
