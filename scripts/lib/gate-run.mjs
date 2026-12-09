@@ -47,8 +47,9 @@ async function docsOnlyBases(client, prs, mainSha) {
   await Promise.all([...bases].map(async (b) => {
     try {
       const cmp = await client.get(`${R}/compare/${b}...${mainSha}`);
-      const files = (cmp?.files ?? []).map((f) => String(f.filename));
-      if (files.length && files.length < 300 && files.every(PURE_DOCS)) out.add(b);
+      // Tính cả tên cũ của file đổi tên (review #28: git mv src/x.ts docs/x.md); chỉ nhận khi main đi thẳng tiếp từ base.
+      const files = (cmp?.files ?? []).flatMap((f) => [f.filename, f.previous_filename].filter(Boolean).map(String));
+      if (cmp?.status === 'ahead' && files.length && (cmp.files ?? []).length < 300 && files.every(PURE_DOCS)) out.add(b);
     } catch { /* không so được: test lại như cũ */ }
   }));
   return out;

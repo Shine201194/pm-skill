@@ -63,11 +63,17 @@ describe('runGate', () => {
 
 describe('runGate: không test lại khi main chỉ đổi tài liệu (PO 09/12)', () => {
   const pr = (o = {}) => ({ number: 50, author: 'luthecat0202', headRef: 'luthecat0202/9-x', headSha: 'h50', files: ['src/game/a.ts'], comments: [passTest('h50', 'old'), passVerdict('h50')], ...o });
-  const withCompare = (w, files) => { const get = w.client.get; w.client.get = async (path) => (path === `${R}/compare/old...main1` ? { files: files.map((filename) => ({ filename })) } : get(path)); return w; };
+  const withCompare = (w, files, status = 'ahead') => { const get = w.client.get; w.client.get = async (path) => (path === `${R}/compare/old...main1` ? { status, files: files.map((f) => (typeof f === 'string' ? { filename: f } : f)) } : get(path)); return w; };
   it('main cũ → main mới chỉ đổi docs/*.md → merge, không test lại', async () => {
     const w = withCompare(fake({ prs: [pr()] }), ['docs/SPRINTS.md', 'README.md']);
     const r = await runGate({ client: w.client, now: NOW });
     expect(r.actions).toEqual([expect.objectContaining({ pr: 50, action: 'merge' })]);
+  });
+  it('đổi tên code → docs, hoặc main không còn chứa base (diverged) → test lại (review #28)', async () => {
+    const w = withCompare(fake({ prs: [pr()] }), [{ filename: 'docs/x.md', status: 'renamed', previous_filename: 'src/core/x.ts' }]);
+    expect((await runGate({ client: w.client, now: NOW })).actions).toEqual([expect.objectContaining({ pr: 50, action: 'test' })]);
+    const w2 = withCompare(fake({ prs: [pr()] }), ['docs/a.md'], 'diverged');
+    expect((await runGate({ client: w2.client, now: NOW })).actions).toEqual([expect.objectContaining({ pr: 50, action: 'test' })]);
   });
   it('có đổi code, asset hoặc lỗi gọi compare → test lại', async () => {
     for (const files of [['src/core/x.ts'], ['public/assets/a.png']]) {
