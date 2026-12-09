@@ -311,29 +311,31 @@ describe('decideGate: PR đổi luật chỉ cần Opus ĐẠT (D-034)', () => {
   });
 });
 
-describe('decideGate: cổng chấm hình ảnh (D-035)', () => {
-  it('PR chỉ asset hình (public/assets) không merge ngay: không cần test, cần Opus chấm hình ảnh', () => {
-    expect(decideGate(devPr({ files: ['public/assets/x.png', 'public/assets/ASSETS.md'] }), ctx())).toMatchObject({ action: 'review', reviewer: 'opus', visual: true });
+describe('decideGate: cổng chấm hình ảnh (D-035, PO 09/12: Sonnet chấm, Opus khi cần)', () => {
+  it('PR chỉ asset hình (public/assets) không merge ngay: không cần test, Sonnet chấm hình ảnh', () => {
+    expect(decideGate(devPr({ files: ['public/assets/x.png', 'public/assets/ASSETS.md'] }), ctx())).toMatchObject({ action: 'review', reviewer: 'sonnet', visual: true });
   });
-  it('PR đổi màn hình game (src/game/scenes|ui|field) → Opus chấm hình ảnh sau khi test xanh', () => {
+  it('PR đổi màn hình game (src/game/scenes|ui|field) → Sonnet chấm hình ảnh sau khi test xanh', () => {
     for (const f of ['src/game/scenes/FarmScene.ts', 'src/game/ui/topHud.ts', 'src/game/field/PlotCell.ts']) {
       expect(decideGate(devPr({ files: [f] }), ctx()).action, f).toBe('test');
-      expect(decideGate(devPr({ files: [f], comments: [testPass()] }), ctx()), f).toMatchObject({ action: 'review', reviewer: 'opus', visual: true });
+      expect(decideGate(devPr({ files: [f], comments: [testPass()] }), ctx()), f).toMatchObject({ action: 'review', reviewer: 'sonnet', visual: true });
     }
   });
-  it('Sonnet ĐẠT không đủ cho PR hình ảnh (vụ PR #110)', () => {
-    const r = decideGate(devPr({ files: ['src/game/scenes/FarmScene.ts'], comments: [testPass(), verdict('PASS')] }), ctx());
+  it('Sonnet ĐẠT → merge; asset-only không cần pm-test', () => {
+    expect(decideGate(devPr({ files: ['src/game/ui/topHud.ts'], comments: [testPass(), verdict('PASS')] }), ctx()).action).toBe('merge');
+    expect(decideGate(devPr({ files: ['public/assets/x.png'], comments: [verdict('PASS')] }), ctx()).action).toBe('merge');
+  });
+  it('Sonnet ghi cần Opus → Opus chấm', () => {
+    const r = decideGate(devPr({ files: ['src/game/ui/topHud.ts'], comments: [testPass(), verdict('PASS', { needsOpus: true })] }), ctx());
     expect(r).toMatchObject({ action: 'review', reviewer: 'opus', visual: true });
   });
-  it('Opus ĐẠT → merge; asset-only không cần pm-test', () => {
-    expect(decideGate(devPr({ files: ['src/game/ui/topHud.ts'], comments: [testPass(), verdict('PASS', { opus: true })] }), ctx()).action).toBe('merge');
-    expect(decideGate(devPr({ files: ['public/assets/x.png'], comments: [verdict('PASS', { opus: true })] }), ctx()).action).toBe('merge');
+  it('vòng chấm hình thứ 3 (đã FAIL trên 2 head khác) → Opus', () => {
+    const comments = [testPass(), verdict('FAIL', { h: 'old1', ago: 5 }), verdict('FAIL', { h: 'old2', ago: 4 })];
+    expect(decideGate(devPr({ files: ['src/game/ui/topHud.ts'], comments }), ctx())).toMatchObject({ action: 'review', reviewer: 'opus', visual: true });
+    expect(decideGate(devPr({ files: ['src/game/ui/topHud.ts'], comments: [testPass(), verdict('FAIL', { h: 'old1', ago: 5 })] }), ctx())).toMatchObject({ reviewer: 'sonnet' });
   });
-  it('chỉ asset nhỏ (icon-, crop-) → Sonnet chấm hình ảnh; lẫn asset lớn hoặc màn hình → Opus (phương án B)', () => {
-    expect(decideGate(devPr({ files: ['public/assets/icon-coin.png', 'public/assets/crop-carrot-stage1.png'] }), ctx())).toMatchObject({ action: 'review', reviewer: 'sonnet', visual: true });
-    expect(decideGate(devPr({ files: ['public/assets/icon-coin.png'], comments: [verdict('PASS')] }), ctx()).action).toBe('merge');
-    expect(decideGate(devPr({ files: ['public/assets/icon-coin.png', 'public/assets/garden-bg.png'] }), ctx())).toMatchObject({ reviewer: 'opus', visual: true });
-    expect(decideGate(devPr({ files: ['public/assets/icon-coin.png', 'src/game/ui/topHud.ts'], comments: [testPass()] }), ctx())).toMatchObject({ reviewer: 'opus', visual: true });
+  it('PR hình ảnh lẫn file khó (core) vẫn Opus', () => {
+    expect(decideGate(devPr({ files: ['src/game/ui/topHud.ts', 'src/core/economy.ts'], comments: [testPass()] }), ctx())).toMatchObject({ reviewer: 'opus', visual: true });
   });
   it('PR code không đụng màn hình (src/game/a.ts, src/core) không bị gắn visual', () => {
     expect(decideGate(devPr({ files: ['src/game/a.ts'], comments: [testPass()] }), ctx()).visual).toBeUndefined();
