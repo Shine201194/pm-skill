@@ -125,3 +125,23 @@ describe('realDeps.failRelays: đọc sổ #47 + PR mở', () => {
     expect(await d.failRelays()).toEqual([{ pr: 900, head: H, session: row.session, url: 'u1' }]);
   });
 });
+
+describe('realDeps.wakeCandidates (PO 09/12)', () => {
+  it('phiên việc trong sổ + mốc sprint/gỡ conflict chưa archive, kèm số lần đã nhắn; bỏ review và phiên đã archive', async () => {
+    const { readFileSync } = await import('node:fs');
+    const body = readFileSync(new URL('./fixtures/registry-47.md', import.meta.url), 'utf8');
+    const { parseRegistry } = await import('../scripts/lib/registry-doc.mjs');
+    const rows = parseRegistry(body).rows;
+    const comments = [
+      cm('Shine201194', '<!-- pm-session-open sprint S3 session=session_SPR -->', 3),
+      cm('Shine201194', '<!-- pm-session-open sprint S4 session=session_OLD -->', 3),
+      cm('Shine201194', '<!-- pm-archived session=session_OLD -->', 2),
+      cm('Shine201194', '<!-- pm-session-open review pr=5 sha=abc session=session_REV -->', 2),
+      cm('Shine201194', '<!-- pm-woke session=session_SPR -->', 1),
+    ];
+    const client = { get: async (p) => { if (p === `${R}/issues/47`) return { body }; throw new Error(p); }, getAll: async () => comments, post: async () => ({}) };
+    const list = await realDeps({ client, now: NOW, repoDir: '/x/', mods: {}, fileExists: () => false }).wakeCandidates();
+    expect(list.map((x) => x.session)).toEqual([...rows.map((r) => r.session), 'session_SPR']);
+    expect(list.at(-1)).toEqual({ session: 'session_SPR', label: 'Mốc sprint S3', woken: 1 });
+  });
+});

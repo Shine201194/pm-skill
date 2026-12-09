@@ -3,8 +3,9 @@
 //   <!-- pm-session-open sprint S1 session=… -->  đã MỞ ĐƯỢC phiên mốc sprint (PM trực đăng sau create_session, D-032;
 //                                                hết hiệu lực sau SPRINT_DISPATCH_HOURS để thử lại nếu phiên chết giữa chừng)
 //   <!-- pm-session-open review pr=N sha=… -->    đã mở phiên review; <!-- pm-archived session=… --> đã archive
+//   <!-- pm-woke session=… -->                    đã nhắn "làm tiếp" vào phiên kẹt (PO 09/12)
 import { existsSync } from 'node:fs';
-import { archiveCandidates, parseOpened } from './dispatch.mjs';
+import { archiveCandidates, countWoke, parseOpened } from './dispatch.mjs';
 import { parseMarkers, PM_ACCOUNT } from './gate.mjs';
 import { REPO } from './gh.mjs';
 import { collectGateInput, postMarker, runGate, runMerge, runNotify, runTakeover } from './gate-run.mjs';
@@ -45,6 +46,19 @@ export function realDeps({ client, now = new Date(), repoDir, mods, fileExists =
       const rows = parseRegistry((await fetchRegistryIssue(client))?.body).rows;
       if (!rows.length) return [];
       return failRelays((await collectGateInput(client)).prs, rows);
+    },
+    // Phiên đang mở có thể kẹt: phiên việc trong sổ #47 + phiên mốc sprint/gỡ conflict chưa archive (review tự mở lại sau 90 phút).
+    wakeCandidates: async () => {
+      const comments = await registryComments();
+      const woke = countWoke(comments);
+      const rows = parseRegistry((await fetchRegistryIssue(client))?.body).rows;
+      const list = [
+        ...rows.map((r) => ({ session: r.session, label: `PM #${r.issue}` })),
+        ...parseOpened(comments).filter((o) => o.type === 'sprint' || o.type === 'conflict')
+          .map((o) => ({ session: o.session, label: o.type === 'sprint' ? `Mốc sprint ${o.sprint}` : `Gỡ conflict PR #${o.pr}` })),
+      ];
+      const seen = new Set();
+      return list.filter((x) => x.session && !seen.has(x.session) && seen.add(x.session)).map((x) => ({ ...x, woken: woke.get(x.session) ?? 0 }));
     },
     finishedSessions: async () => {
       const opened = parseOpened(await registryComments());

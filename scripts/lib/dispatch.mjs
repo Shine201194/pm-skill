@@ -43,6 +43,22 @@ export function archivedMarker(session) {
   return `<!-- pm-archived session=${session} -->`;
 }
 
+/** Dấu đã nhắn "làm tiếp" vào phiên kẹt (PO 09/12: hết hạn mức thì phiên việc không tự chạy lại). */
+export function wokeMarker(session) {
+  must(SESSION.test(String(session)), `--session ${session}`);
+  return `<!-- pm-woke session=${session} -->`;
+}
+const WOKE_RE = /<!-- pm-woke session=(session_[A-Za-z0-9]+) -->/g;
+/** Số lần đã nhắn từng phiên (chỉ tính bình luận của tài khoản PM). */
+export function countWoke(comments) {
+  const n = new Map();
+  for (const c of comments ?? []) {
+    if (c.user?.login !== PM_ACCOUNT) continue;
+    for (const m of String(c.body ?? '').matchAll(WOKE_RE)) n.set(m[1], (n.get(m[1]) ?? 0) + 1);
+  }
+  return n;
+}
+
 const REVIEW_RE = /<!-- pm-session-open review pr=(\d+) sha=([0-9a-f]+) session=(session_[A-Za-z0-9]+) -->/gi;
 const CONFLICT_RE = /<!-- pm-session-open conflict pr=(\d+) sha=([0-9a-f]+) session=(session_[A-Za-z0-9]+) -->/gi;
 const SPRINT_RE = /<!-- pm-session-open sprint (S\d+) session=(session_[A-Za-z0-9]+) -->/g;

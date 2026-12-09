@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { archiveCandidates, archivedMarker, conflictOpenedMarkers, parseOpened, reviewOpenedMarkers, sprintOpenedMarker } from '../scripts/lib/dispatch.mjs';
+import { archiveCandidates, archivedMarker, countWoke, wokeMarker, conflictOpenedMarkers, parseOpened, reviewOpenedMarkers, sprintOpenedMarker } from '../scripts/lib/dispatch.mjs';
 
 const NOW = new Date('2026-12-03T05:00:00Z');
 const iso = (min) => new Date(NOW.getTime() - min * 60000).toISOString();
@@ -79,5 +79,15 @@ describe('phiên gỡ conflict PR của PM', () => {
     const base = { now: NOW, prDone: () => false, reviewFileExists: () => false };
     expect(archiveCandidates(opened, { ...base, conflictDone: () => false })).toEqual([]);
     expect(archiveCandidates(opened, { ...base, conflictDone: (pr, head) => pr === 116 && head === 'abc1' })).toMatchObject([{ session: 'session_K', reason: 'gỡ conflict PR #116 xong' }]);
+  });
+});
+
+describe('đánh thức phiên kẹt (PO 09/12)', () => {
+  it('wokeMarker + countWoke chỉ tính dấu của PM, theo từng phiên', () => {
+    expect(wokeMarker('session_A')).toBe('<!-- pm-woke session=session_A -->');
+    expect(() => wokeMarker('x')).toThrow();
+    const c = countWoke([pm(wokeMarker('session_A')), pm(wokeMarker('session_A')), pm(wokeMarker('session_B')), dev(wokeMarker('session_B'))]);
+    expect(c.get('session_A')).toBe(2);
+    expect(c.get('session_B')).toBe(1);
   });
 });
