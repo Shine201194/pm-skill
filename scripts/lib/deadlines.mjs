@@ -1,11 +1,10 @@
 // Nhắc hạn (D-014), port từ deadlines.yml (Issue #78). Hàm thuần: Issue + giờ hiện tại → danh sách thao tác.
-//   còn < 30% thời gian → nhắc người được giao một lần (nhãn sap-het-han)
+//   (bỏ nhắc "còn < 30% thời gian", PO 09/12)
 //   quá hạn            → hỏi lý do (nhãn tre-han)
 //   quá hạn > 1 giờ    → báo PO một lần (nhãn bao-po)
 // Dời hạn ra sau thì gỡ nhãn để kiểm lại từ đầu.
 import { formatVnShort, parseVnTime } from './time.mjs';
 
-export const REMIND_RATIO = 0.3;
 export const REPORT_AFTER_MIN = 60;
 const names = (i) => (i.labels ?? []).map((l) => (typeof l === 'string' ? l : l.name));
 const field = (body, key) => new RegExp(`\\*\\*${key}:\\*\\*\\s*([0-9T:+\\-Z ]+)`, 'u').exec(body ?? '')?.[1]?.trim();
@@ -37,12 +36,7 @@ export function decideDeadline(issue, now, { po }) {
 
   if (left > 0) {
     rm('tre-han'); rm('bao-po');
-    if (total > 0 && left < total * REMIND_RATIO) {
-      if (!has.has('sap-het-han')) {
-        add('sap-het-han');
-        say(`⏰ Nhắc hạn:${at} còn **${dur(left)}** (hạn ${formatVnShort(due)}, dưới 30% thời gian). Nếu không kịp, bình luận ngay lý do và phần còn lại để PM điều chỉnh.`);
-      }
-    } else rm('sap-het-han');
+    rm('sap-het-han'); // PO 09/12: bỏ nhắc "sắp hết hạn" (dev là AI agent, nhắc giữa chừng chỉ gây nhiễu); gỡ nhãn cũ
     return ops;
   }
   const over = -left;

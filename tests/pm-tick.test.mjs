@@ -195,7 +195,7 @@ describe('runTick: mở phiên (sessions_to_open), không mở trùng', () => {
     const scan = emptyScan({ sprint_review_due: [{ sprint: 'S1', version: 'v0.2', has_pr: false }, { sprint: 'S2', version: 'v0.3', has_pr: true }] });
     const w = world({ scan });
     const out = await runTick({ now: AT_45, deps: w.deps });
-    expect(out.sessions_to_open).toEqual([expect.objectContaining({ type: 'sprint', sprint: 'S1', model: 'opus', prompt: 'sprint', title: 'Mốc sprint S1', confirm: 'node scripts/pm-opened.mjs sprint --sprint S1 --session <SESSION_ID>' })]);
+    expect(out.sessions_to_open).toEqual([expect.objectContaining({ type: 'sprint', sprint: 'S1', model: 'sonnet', effort: 'high', prompt: 'sprint', title: 'Mốc sprint S1', confirm: 'node scripts/pm-opened.mjs sprint --sprint S1 --session <SESSION_ID>' })]);
     const w2 = world({ scan });
     w2.deps.sprintDispatched = async () => true;
     expect((await runTick({ now: AT_45, deps: w2.deps })).sessions_to_open).toEqual([]);

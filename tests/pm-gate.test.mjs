@@ -61,6 +61,23 @@ describe('runGate', () => {
   });
 });
 
+describe('runGate: không test lại khi main chỉ đổi tài liệu (PO 09/12)', () => {
+  const pr = (o = {}) => ({ number: 50, author: 'luthecat0202', headRef: 'luthecat0202/9-x', headSha: 'h50', files: ['src/game/a.ts'], comments: [passTest('h50', 'old'), passVerdict('h50')], ...o });
+  const withCompare = (w, files) => { const get = w.client.get; w.client.get = async (path) => (path === `${R}/compare/old...main1` ? { files: files.map((filename) => ({ filename })) } : get(path)); return w; };
+  it('main cũ → main mới chỉ đổi docs/*.md → merge, không test lại', async () => {
+    const w = withCompare(fake({ prs: [pr()] }), ['docs/SPRINTS.md', 'README.md']);
+    const r = await runGate({ client: w.client, now: NOW });
+    expect(r.actions).toEqual([expect.objectContaining({ pr: 50, action: 'merge' })]);
+  });
+  it('có đổi code, asset hoặc lỗi gọi compare → test lại', async () => {
+    for (const files of [['src/core/x.ts'], ['public/assets/a.png']]) {
+      const w = withCompare(fake({ prs: [pr()] }), files);
+      expect((await runGate({ client: w.client, now: NOW })).actions, files[0]).toEqual([expect.objectContaining({ pr: 50, action: 'test' })]);
+    }
+    expect((await runGate({ client: fake({ prs: [pr()] }).client, now: NOW })).actions).toEqual([expect.objectContaining({ pr: 50, action: 'test' })]);
+  });
+});
+
 describe('runMerge', () => {
   const ready = (o = {}) => ({ number: 30, author: 'luthecat0202', headRef: 'luthecat0202/30-x', headSha: 'h30', body: 'Closes #12 và fixes #13. Liên quan #14', comments: [passTest('h30'), passVerdict('h30')], reviews: [{ user: { login: 'Lycat0202' }, state: 'APPROVED' }], ...o });
   it('đủ điều kiện: squash merge với sha, đóng Issue Closes/Fixes (không đóng "Liên quan"), bình luận lý do', async () => {

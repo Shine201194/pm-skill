@@ -112,6 +112,12 @@ describe('decideGate: test theo cặp (head, main)', () => {
   it('pm-test FAIL đúng (head, main) → wait, không test lại vô ích', () => {
     expect(decideGate(devPr({ comments: [testFail()] }), ctx())).toMatchObject({ action: 'wait', reason: expect.stringMatching(/test.*đỏ|lỗi/i) });
   });
+  it('main đổi nhưng từ base đã test chỉ đổi tài liệu (docsOnlyBases) → không test lại', () => {
+    const c = ctx({ docsOnlyBases: new Set(['oldmain']) });
+    const r = decideGate(devPr({ comments: [testPass(HEAD, 'oldmain'), verdict('PASS')] }), c);
+    expect(r.action).toBe('merge');
+    expect(decideGate(devPr({ comments: [testPass(HEAD, 'other'), verdict('PASS')] }), c).action).toBe('test');
+  });
   it('pm-test FAIL của main cũ → test lại (main đã đổi)', () => {
     expect(decideGate(devPr({ comments: [testFail(HEAD, 'oldmain')] }), ctx())).toMatchObject({ action: 'test' });
   });

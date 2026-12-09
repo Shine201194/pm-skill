@@ -15,13 +15,10 @@ describe('decideDeadline (port deadlines.yml)', () => {
   it('còn nhiều thời gian → không làm gì', () => {
     expect(decideDeadline(mk(), NOW, { po: 'x' })).toEqual([]);
   });
-  it('còn < 30% thời gian → gắn sap-het-han và nhắc người được giao một lần', () => {
-    const now = new Date('2026-12-03T10:00:00Z'); // 17:00 VN, còn 3/12 giờ = 25%
-    const ops = decideDeadline(mk(), now, { po: 'x' });
-    expect(kinds(ops)).toEqual(['label:sap-het-han', 'comment:']);
-    expect(ops[1].body).toMatch(/@Lycat0202/);
-    expect(ops[1].body).toMatch(/3 giờ 0 phút/);
-    expect(decideDeadline(mk({ labels: [{ name: 'sap-het-han' }] }), now, { po: 'x' })).toEqual([]);
+  it('còn < 30% thời gian → không nhắc nữa (PO 09/12); nhãn sap-het-han cũ thì gỡ', () => {
+    const now = new Date('2026-12-03T10:00:00Z'); // 17:00 VN, còn 25%
+    expect(decideDeadline(mk(), now, { po: 'x' })).toEqual([]);
+    expect(kinds(decideDeadline(mk({ labels: [{ name: 'sap-het-han' }] }), now, { po: 'x' }))).toEqual(['unlabel:sap-het-han']);
   });
   it('quá hạn → gắn tre-han và hỏi lý do một lần', () => {
     const now = new Date('2026-12-03T13:30:00Z'); // 20:30 VN
