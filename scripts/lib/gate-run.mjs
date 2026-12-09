@@ -56,16 +56,36 @@ async function loadOne(client, number, now) {
   return { pr, mainSha, decision: decideGate(pr, { mainSha, now }) };
 }
 
-const linkedIssues = (body) => [...new Set([...String(body ?? '').matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?) #(\d+)/gi)].map((m) => Number(m[1])))];
+/** Issue PR đóng khi merge: Closes/Fixes/Resolves #n trong thân PR, hoặc nhánh `<login>/<n>-...` (PR #171 thiếu Closes nên #167 bị báo trễ nhầm, 09/12). */
+export const linkedIssues = (pr) => {
+  const fromBody = [...String(pr.body ?? '').matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?) #(\d+)/gi)].map((m) => Number(m[1]));
+  const fromBranch = /^[^/]+\/(\d+)-/.exec(String(pr.headRef ?? ''))?.[1];
+  const branchIssue = fromBranch && Number(fromBranch) !== pr.number ? [Number(fromBranch)] : [];
+  return [...new Set([...fromBody, ...branchIssue])];
+};
+
+/** Link phiên claude.ai / dòng Claude-Session không được vào repo (PO 08/12). */
+export const SESSION_LINK = /claude-session:|claude\.ai\/code\/session_/i;
+export const stripSessionLinks = (text) => String(text ?? '').split('\n').filter((l) => !SESSION_LINK.test(l)).join('\n').replace(/\n{3,}/g, '\n\n').trimEnd();
+
+/** commit_message cho squash khi có commit chứa link phiên; undefined = để GitHub tự ghép như cũ. */
+async function cleanSquashMessage(client, number) {
+  try {
+    const msgs = (await client.getAll(`${R}/pulls/${number}/commits`, { maxPages: 3, softCap: true })).map((c) => String(c?.commit?.message ?? ''));
+    return msgs.some((m) => SESSION_LINK.test(m)) ? msgs.map((m) => `* ${stripSessionLinks(m)}`).join('\n\n') : undefined;
+  } catch { return undefined; }
+}
 
 /** Kiểm lại điều kiện ngay trước khi merge; chỉ merge khi decideGate vẫn trả `merge`. */
 export async function runMerge({ client, number, now = new Date() }) {
   const { pr, decision } = await loadOne(client, number, now);
   if (decision.action !== 'merge') return { ok: true, merged: false, pr: number, action: decision.action, reason: decision.reason };
-  await client.put(`${R}/pulls/${number}/merge`, { merge_method: 'squash', sha: pr.headSha });
+  if (SESSION_LINK.test(pr.body)) await client.patch(`${R}/pulls/${number}`, { body: stripSessionLinks(pr.body) }).catch(() => {});
+  const commitMessage = await cleanSquashMessage(client, number);
+  await client.put(`${R}/pulls/${number}/merge`, { merge_method: 'squash', sha: pr.headSha, ...(commitMessage ? { commit_message: commitMessage } : {}) });
   // Merge bằng token không chạy tự động "Closes #N" của GitHub: tự đóng Issue liên quan.
   const closed = [];
-  for (const n of linkedIssues(pr.body)) {
+  for (const n of linkedIssues(pr)) {
     try {
       await client.patch(`${R}/issues/${n}`, { state: 'closed', state_reason: 'completed' });
       closed.push(n);
