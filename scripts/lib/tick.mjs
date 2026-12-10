@@ -1,10 +1,10 @@
-// Một nhịp của PM trực (Issue #82, D-031): quét → test (≤ 2 PR) → merge → nhắc hạn (mỗi giờ) → tổng kết (một lần/ngày)
+// Một nhịp của PM trực (Issue #82, D-031): quét → test (≤ 4 PR) → merge → nhắc hạn (mỗi giờ) → tổng kết (một lần/ngày)
 // → báo cáo cho PO + danh sách phiên cần mở. Phần điều phối thuần: mọi tác động ra ngoài đi qua `deps` (để test thứ tự,
 // giới hạn, chống mở trùng). Các script con (pm-scan, pm-gate, pm-deadlines, pm-daily) giữ làm thư viện.
 import { vnDayKey } from './time.mjs';
 import { RULE_REPORT_ISSUE } from './gh.mjs';
 
-export const MAX_TESTS_PER_TICK = 2;
+export const MAX_TESTS_PER_TICK = 4; // PO 10/12: test nhiều PR hơn mỗi nhịp; TICK_TEST_BUDGET_MS vẫn chặn tổng
 /** Số lần tối đa nhắn "làm tiếp" vào một phiên kẹt trước khi báo PO (PO 09/12). */
 export const MAX_WAKES = 2;
 // Ngân sách test cả nhịp (05/12: bộ e2e 324 test mất 10–13 phút ở phiên PM trực, ngân sách 800 giây/PR bị cắt).
@@ -48,7 +48,7 @@ export async function runTick({ now = new Date(), deps }) {
 
   // 3–4. Merge và test xen kẽ (04/12: PR đã ĐẠT chờ 2 nhịp vì mỗi merge làm PR kia phải test lại).
   //   - Merge ngay PR đã sẵn sàng (runMerge tự kiểm lại điều kiện); main đổi thì đọc lại cổng trước khi chọn PR test.
-  //   - Tối đa 2 PR test mỗi nhịp; ưu tiên PR đã review ĐẠT, chỉ cần test lại vì main đổi; sau đó cũ nhất trước.
+  //   - Tối đa 4 PR test mỗi nhịp; ưu tiên PR đã review ĐẠT, chỉ cần test lại vì main đổi; sau đó cũ nhất trước.
   //   - Test xong PR nào thì đọc lại cổng và merge ngay, để PR kế tiếp được test trên main mới.
   //   - Đọc lại cổng sau khi đã merge có guard: lỗi thì báo "Lỗi hệ thống", dừng test nhưng vẫn giữ kết quả merge (review PR #22).
   const merged = [];
