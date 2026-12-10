@@ -102,8 +102,8 @@ describe('pm-scan: phiên PM chat cũ chờ archive', () => {
     const registry = setFixedSession(setFixedSession(REG, 'pm-chat', 'session_B'), 'pm-chat', 'session_C');
     const r = await world({ registry }).run();
     expect(r.fixed_archive).toEqual([
-      { role: 'pm-chat', session: 'session_01FAKE000000000006' },
-      { role: 'pm-chat', session: 'session_B' },
+      { role: 'fixed', session: 'session_01FAKE000000000006' },
+      { role: 'fixed', session: 'session_B' },
     ]);
     expect((await world().run()).fixed_archive).toEqual([]);
   });

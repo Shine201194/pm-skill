@@ -115,11 +115,11 @@ describe('phiên Khởi tạo (vai tạo phiên PM chat / PM trực mới ở t�
     expect(lines[i + 1]).toBe('- Khởi tạo: `session_KT1` (Sonnet)');
     expect(r.fixed.pmChat.session).toBe('session_01FAKE000000000006');
   });
-  it('thay phiên Khởi tạo: đổi ID, phiên cũ vào chờ archive', () => {
+  it('thay phiên Khởi tạo: đổi ID, phiên cũ KHÔNG vào chờ archive (là tổ tiên của PM trực, PM trực không archive được)', () => {
     const b = setFixedSession(setFixedSession(BODY, 'khoi-tao', 'session_KT1'), 'khoi-tao', 'session_KT2');
     const r = parseRegistry(b);
     expect(r.fixed.khoiTao.session).toBe('session_KT2');
-    expect(r.fixed.pendingArchive).toEqual(['session_KT1']);
+    expect(r.fixed.pendingArchive).toEqual([]);
   });
 });
 

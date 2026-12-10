@@ -200,8 +200,10 @@ export function setFixedSession(body, role, session) {
       return;
     }
     lines[f.i] = lines[f.i].replace(f.session, session);
-    // Mọi vai: phiên cũ vào "Chờ archive" (phiên mới do phiên Khởi tạo tạo, nên phiên cũ không phải phiên cha của nó);
-    // PM trực archive qua pm-tick khi phiên cũ không còn chạy.
+    // PM chat / PM trực: phiên cũ vào "Chờ archive" (phiên mới do phiên Khởi tạo tạo, phiên cũ không phải tổ tiên của nó);
+    // PM trực archive qua pm-tick khi phiên cũ không còn chạy. Khởi tạo cũ là tổ tiên của PM chat/PM trực (phiên con
+    // không được archive tổ tiên), nên KHÔNG vào danh sách: phiên Khởi tạo mới (phiên gốc) tự archive nó ở lượt đầu.
+    if (role === 'khoi-tao') return;
     const pending = (pendingLine(lines, sec)?.sessions ?? []).filter((x) => x !== session);
     if (f.session !== session && !pending.includes(f.session)) pending.push(f.session);
     writePending(lines, sec, pending);
