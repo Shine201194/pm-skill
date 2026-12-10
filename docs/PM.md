@@ -84,7 +84,7 @@ PR #<n> của "Vườn Nhỏ" (PR của PM) đang conflict với main. Chỉ g�
 ```
 **Mốc sprint** (Sonnet `high`; title `Mốc sprint S<N>`; mỗi lần chỉ một phiên, sprint sớm nhất trước — PO 09/12; mỗi sprint nên trùng một mốc PO nghiệm thu):
 ```
-Sprint S<N> của "Vườn Nhỏ" đã kết thúc. Đọc docs/PROCESS.md (mục Review code theo phiên bản), docs/SPRINTS.md, docs/ROADMAP.md. Làm: test tích hợp trên main (npm run check + npm run test:e2e); review toàn bộ code dev đã merge trong sprint → docs/reviews/v0.<N+1>.md (theo dev, mức, bằng chứng), kiểm public/assets/ASSETS.md đủ và đúng nguồn cho mọi asset mới; bài học vào docs/LESSONS.md; Issue sửa; tag v0.<N+1>; kế hoạch sprint sau (~75% năng lực) trong docs/SPRINTS.md và TẠO SẴN toàn bộ Issue của sprint đó (Độ khó, Bắt đầu, Hạn ISO; giao người hoặc "ai rảnh trước nhận"). Phát hiện bảo mật hoặc việc cần PO: nêu rõ trên Issue needs-po. Xong thì dừng.
+Sprint S<N> của "Vườn Nhỏ" đã kết thúc. Đọc docs/PROCESS.md (mục Review code theo phiên bản), docs/SPRINTS.md, docs/ROADMAP.md. Làm: test tích hợp trên main (npm run check + npm run test:e2e); review toàn bộ code dev đã merge trong sprint → docs/reviews/v0.<N+1>.md (theo dev, mức, bằng chứng), kiểm public/assets/ASSETS.md đủ và đúng nguồn cho mọi asset mới; bài học vào docs/LESSONS.md; Issue sửa; dòng `Mốc: <SHA 40 ký tự của main đã test>` ngay dưới tiêu đề docs/reviews/v0.<N+1>.md (KHÔNG tạo tag git: proxy cloud chặn, PO 10/12); kế hoạch sprint sau (~75% năng lực) trong docs/SPRINTS.md và TẠO SẴN toàn bộ Issue của sprint đó (Độ khó, Bắt đầu, Hạn ISO; giao người hoặc "ai rảnh trước nhận"). Phát hiện bảo mật hoặc việc cần PO: nêu rõ trên Issue needs-po. Xong thì dừng.
 ```
 
 ## Script (`scripts/`)
