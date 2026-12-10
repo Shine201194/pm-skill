@@ -6,7 +6,9 @@ import { parseVnTime } from './time.mjs';
 
 export const HISTORY_MAX = 20;
 
-const ROLE_LABEL = { 'pm-truc': 'PM trực', 'pm-chat': 'PM chat' };
+const ROLE_LABEL = { 'pm-truc': 'PM trực', 'pm-chat': 'PM chat', 'khoi-tao': 'Khởi tạo' };
+// Vai tùy chọn: sổ cũ chưa có dòng thì coi là chưa có phiên (set-fixed lần đầu chèn dòng ngay sau PM chat).
+const OPTIONAL_ROLES = { 'khoi-tao': 'Sonnet' };
 const SESSION_RE = /^session_[A-Za-z0-9]+$/;
 const SECTIONS = ['Phiên cố định', 'Phiên việc đang mở', 'Lịch sử'];
 
@@ -37,11 +39,17 @@ function tableIn(lines, sec, name) {
   return { header: idx[0], sep: idx[1], rows: idx.slice(2) };
 }
 
-function parseFixedLine(lines, sec, label) {
+function findFixedLine(lines, sec, label) {
   for (let i = sec.start; i < sec.end; i++) {
     const m = new RegExp(`^-\\s*${label}:\\s*\`?(session_[A-Za-z0-9]+)\`?\\s*(?:\\(([^)]*)\\))?`).exec(lines[i].trim());
     if (m) return { i, session: m[1], model: m[2] ?? '' };
   }
+  return null;
+}
+
+function parseFixedLine(lines, sec, label) {
+  const f = findFixedLine(lines, sec, label);
+  if (f) return f;
   throw new PmError(`Không đọc được sổ phiên #47: thiếu dòng phiên cố định "${label}"`);
 }
 
@@ -91,7 +99,14 @@ export function parseRegistry(body) {
   const open = tableIn(lines, s['Phiên việc đang mở'], 'Phiên việc đang mở');
   const hist = tableIn(lines, s['Lịch sử'], 'Lịch sử');
   return {
-    fixed: { pmTruc: fx('pm-truc'), pmChat: fx('pm-chat'), pendingArchive: pendingLine(lines, fixedSec)?.sessions ?? [] },
+    fixed: {
+      pmTruc: fx('pm-truc'),
+      pmChat: fx('pm-chat'),
+      khoiTao: (() => {
+        const f = findFixedLine(lines, fixedSec, ROLE_LABEL['khoi-tao']);
+        return f ? { session: f.session, model: f.model } : null;
+      })(),
+      pendingArchive: pendingLine(lines, fixedSec)?.sessions ?? [] },
     rows: open.rows.map((i) => {
       const c = cells(lines[i]);
       return { issue: issueNum(c[0]), session: c[1] ?? '', model: c[2] ?? '', openedAt: c[3] ?? '', pr: c[4] ?? '', status: c[5] ?? '' };
@@ -175,13 +190,18 @@ export function archiveSession(body, issue, { pr, at }) {
 }
 
 export function setFixedSession(body, role, session) {
-  if (!ROLE_LABEL[role]) throw new PmError(`vai trò phải là pm-truc hoặc pm-chat, nhận: ${role}`);
+  if (!ROLE_LABEL[role]) throw new PmError(`vai trò phải là pm-truc, pm-chat hoặc khoi-tao, nhận: ${role}`);
   if (!SESSION_RE.test(session ?? '')) throw new PmError(`ID phiên không hợp lệ: ${session}`);
   return mutate(body, (lines, s) => {
     const sec = s['Phiên cố định'];
-    const f = parseFixedLine(lines, sec, ROLE_LABEL[role]);
+    const f = OPTIONAL_ROLES[role] ? findFixedLine(lines, sec, ROLE_LABEL[role]) : parseFixedLine(lines, sec, ROLE_LABEL[role]);
+    if (!f) {
+      lines.splice(parseFixedLine(lines, sec, ROLE_LABEL['pm-chat']).i + 1, 0, `- ${ROLE_LABEL[role]}: \`${session}\` (${OPTIONAL_ROLES[role]})`);
+      return;
+    }
     lines[f.i] = lines[f.i].replace(f.session, session);
-    if (role !== 'pm-chat') return;
+    // Mọi vai: phiên cũ vào "Chờ archive" (phiên mới do phiên Khởi tạo tạo, nên phiên cũ không phải phiên cha của nó);
+    // PM trực archive qua pm-tick khi phiên cũ không còn chạy.
     const pending = (pendingLine(lines, sec)?.sessions ?? []).filter((x) => x !== session);
     if (f.session !== session && !pending.includes(f.session)) pending.push(f.session);
     writePending(lines, sec, pending);

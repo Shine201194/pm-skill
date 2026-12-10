@@ -70,9 +70,9 @@ export async function runScan({
     ok: true,
     scanned_at: formatVnIso(now),
     archive,
-    // Phiên PM chat cũ chờ archive (không bao giờ là phiên cố định hiện tại)
+    // Phiên cố định cũ (PM chat, PM trực, Khởi tạo) chờ archive (không bao giờ là phiên cố định hiện tại)
     fixed_archive: reg.fixed.pendingArchive
-      .filter((x) => x !== reg.fixed.pmChat.session && x !== reg.fixed.pmTruc.session)
+      .filter((x) => x !== reg.fixed.pmChat.session && x !== reg.fixed.pmTruc.session && x !== reg.fixed.khoiTao?.session)
       .map((session) => ({ role: 'pm-chat', session })),
     needs_session: needsSession,
     needs_po: needsPo,
