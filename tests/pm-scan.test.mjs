@@ -102,9 +102,15 @@ describe('pm-scan: phiên PM chat cũ chờ archive', () => {
     const registry = setFixedSession(setFixedSession(REG, 'pm-chat', 'session_B'), 'pm-chat', 'session_C');
     const r = await world({ registry }).run();
     expect(r.fixed_archive).toEqual([
-      { role: 'pm-chat', session: 'session_01FAKE000000000006' },
-      { role: 'pm-chat', session: 'session_B' },
+      { role: 'fixed', session: 'session_01FAKE000000000006' },
+      { role: 'fixed', session: 'session_B' },
     ]);
     expect((await world().run()).fixed_archive).toEqual([]);
+  });
+  it('không bao giờ đưa phiên Khởi tạo hiện tại vào fixed_archive', async () => {
+    const registry = setFixedSession(setFixedSession(REG, 'pm-truc', 'session_T2'), 'khoi-tao', 'session_KT1')
+      .replace('- Chờ archive: `session_01FAKE000000000004`', '- Chờ archive: `session_01FAKE000000000004`, `session_KT1`');
+    const r = await world({ registry }).run();
+    expect(r.fixed_archive.map((x) => x.session)).toEqual(['session_01FAKE000000000004']);
   });
 });

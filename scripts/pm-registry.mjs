@@ -5,8 +5,8 @@
 //   node scripts/pm-registry.mjs add-session --issue N --session session_X --model sonnet|opus [--opened "DD/MM HH:mm"]
 //   node scripts/pm-registry.mjs update-session --issue N [--pr "#12"] [--status "chờ review"]
 //   node scripts/pm-registry.mjs archive --issue N [--pr "#12 (merged)"] [--at "DD/MM HH:mm"]
-//   node scripts/pm-registry.mjs set-fixed --role pm-truc|pm-chat --session session_X   (pm-chat: phiên cũ vào "Chờ archive")
-//   node scripts/pm-registry.mjs archived-fixed --session session_X   (PM trực chạy sau khi archive phiên PM chat cũ)
+//   node scripts/pm-registry.mjs set-fixed --role pm-truc|pm-chat|khoi-tao --session session_X   (phiên cũ vào "Chờ archive")
+//   node scripts/pm-registry.mjs archived-fixed --session session_X   (PM trực chạy sau khi archive phiên PM chat / PM trực cũ)
 //   node scripts/pm-registry.mjs po-notified --issues 44,46 [--clear 7,8] [--at ISO]   (ghi mốc đã báo PO; --clear xóa mục hết needs-po)
 //   node scripts/pm-registry.mjs apply-scan --file scan.json|-      (ghi mốc đã báo PO từ scan, 1 lần ghi)
 // Tuỳ chọn chung: --dry-run (không ghi, in body mới) · --body-file path (đọc/ghi file thay cho Issue #47)
