@@ -51,18 +51,31 @@ describe('runTick: thứ tự', () => {
 });
 
 describe('runTick: test và merge', () => {
-  it('tối đa 2 PR test mỗi nhịp (cũ nhất trước)', async () => {
-    const w = world({ gates: [emptyGate([act(5, 'test'), act(6, 'test'), act(7, 'test')])] });
+  it('tối đa 4 PR test mỗi nhịp (cũ nhất trước)', async () => {
+    const w = world({ gates: [emptyGate([act(5, 'test'), act(6, 'test'), act(7, 'test'), act(8, 'test'), act(9, 'test')])] });
     const out = await runTick({ now: AT_45, deps: w.deps });
-    expect(w.calls.filter((c) => c[0] === 'test').map((c) => c[1])).toEqual([5, 6]);
+    expect(w.calls.filter((c) => c[0] === 'test').map((c) => c[1])).toEqual([5, 6, 7, 8]);
     expect(out.ok).toBe(true);
+  });
+  it('4 PR sẵn sàng: test đủ 4 nếu ngân sách còn; dừng sớm khi còn < 600 giây (PO 10/12)', async () => {
+    const run = async (spent) => {
+      let t = 0;
+      const w = world({ gates: [emptyGate([act(5, 'test'), act(6, 'test'), act(7, 'test'), act(8, 'test')])] });
+      const tested = [];
+      w.deps.clock = () => t;
+      w.deps.test = async (n) => { tested.push(n); t += spent; };
+      await runTick({ now: AT_45, deps: w.deps });
+      return tested;
+    };
+    expect(await run(600_000)).toEqual([5, 6, 7, 8]); // 4 × 10 phút = 2400 giây ≤ 2700
+    expect(await run(1_100_000)).toEqual([5, 6]); // sau 2 PR còn 500 giây < 600
   });
   it('ưu tiên test PR đã review ĐẠT (chỉ cần test lại vì main đổi), rồi mới tới PR cũ hơn (04/12: #161 chờ 2 nhịp)', async () => {
     const fresh = { reason: 'chưa có pm-test cho head' };
     const ready = { reason: 'main đã đổi kể từ lần test gần nhất' };
     const w = world({ gates: [emptyGate([act(5, 'test', fresh), act(6, 'test', fresh), act(9, 'test', ready)])] });
     await runTick({ now: AT_45, deps: w.deps });
-    expect(w.calls.filter((c) => c[0] === 'test').map((c) => c[1])).toEqual([9, 5]);
+    expect(w.calls.filter((c) => c[0] === 'test').map((c) => c[1])).toEqual([9, 5, 6]);
   });
   it('test xong PR nào merge ngay PR đó, rồi mới test PR kế tiếp trên main mới (2 merge mỗi nhịp)', async () => {
     const ready = { reason: 'main đã đổi kể từ lần test gần nhất' };
@@ -111,7 +124,7 @@ describe('runTick: test và merge', () => {
     await runTick({ now: AT_45, deps: w.deps });
     expect(w.calls.filter((c) => c[0] === 'test').map((c) => c[1])).toEqual([5]);
   });
-  it('ngân sách test cả nhịp 1500 giây: PR đầu tối đa 1200 giây, PR sau nhận phần còn lại; còn < 600 giây thì để nhịp sau (05/12)', async () => {
+  it('ngân sách test cả nhịp 2700 giây: mỗi PR tối đa 1200 giây, PR sau nhận phần còn lại; còn < 600 giây thì để nhịp sau (PO 10/12)', async () => {
     const mk = (spent) => {
       let t = 0;
       const w = world({ gates: [emptyGate([act(5, 'test'), act(6, 'test')])] });
@@ -122,10 +135,13 @@ describe('runTick: test và merge', () => {
     };
     const a = mk(900_000);
     await runTick({ now: AT_45, deps: a.w.deps });
-    expect(a.budgets).toEqual([[5, 1_200_000], [6, 600_000]]);
-    const b = mk(1_100_000);
+    expect(a.budgets).toEqual([[5, 1_200_000], [6, 1_200_000]]);
+    const b = mk(1_700_000);
     await runTick({ now: AT_45, deps: b.w.deps });
-    expect(b.budgets).toEqual([[5, 1_200_000]]);
+    expect(b.budgets).toEqual([[5, 1_200_000], [6, 1_000_000]]);
+    const c = mk(2_200_000);
+    await runTick({ now: AT_45, deps: c.w.deps });
+    expect(c.budgets).toEqual([[5, 1_200_000]]);
   });
   it('conflict/notify → nhắc tác giả; takeover → chỉ gắn nhãn (phiên việc cho PR đến từ scan.needs_session)', async () => {
     const w = world({ gates: [emptyGate([act(3, 'conflict'), act(4, 'notify', { kind: 'protected' }), act(8, 'takeover')])] });

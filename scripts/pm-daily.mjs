@@ -67,7 +67,7 @@ export async function runDaily({
     `✅ PR đã merge: ${mergedPrs.length}${prList ? ` — ${prList}${more}` : ''}`,
     `📌 Issue: tạo ${created.length} · xong ${done.length} · đóng không làm ${closed.length - done.length}`,
     `👥 Việc xong theo người: Lucat ${byPerson.Lucat} · Lycat ${byPerson.Lycat} · PM ${byPerson.PM}`,
-    `🔄 PR đang mở: ${openPrs.length}${drafts ? ` (nháp: ${drafts})` : ''} — trạng thái từng PR ở báo cáo nhịp 30 phút`,
+    `🔄 PR đang mở: ${openPrs.length}${drafts ? ` (nháp: ${drafts})` : ''} — trạng thái từng PR ở báo cáo nhịp 1 giờ`,
     `🤖 Phiên PM đang mở: ${reg.rows.length}`,
     sprintLine,
     `🙋 Cần PO quyết: ${poText}`,
