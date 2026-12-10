@@ -8,8 +8,8 @@ export const MAX_TESTS_PER_TICK = 2;
 /** Số lần tối đa nhắn "làm tiếp" vào một phiên kẹt trước khi báo PO (PO 09/12). */
 export const MAX_WAKES = 2;
 // Ngân sách test cả nhịp (05/12: bộ e2e 324 test mất 10–13 phút ở phiên PM trực, ngân sách 800 giây/PR bị cắt).
-// Nhịp chạy nền (giới hạn mặc định 30 phút): tổng thời gian test ≤ 1500 giây (chừa ~5 phút cho quét, merge, nhắc hạn); mỗi PR ≤ 1200 giây; còn < 600 giây thì để nhịp sau.
-export const TICK_TEST_BUDGET_MS = 1_500_000;
+// Nhịp 1 giờ (phút 15; PO 10/12), chạy nền với timeout 55 phút (Bash nền mặc định dừng ở 30 phút): tổng thời gian test ≤ 2700 giây (45 phút, chừa ~10 phút cho quét, merge, nhắc hạn); mỗi PR ≤ 1200 giây; còn < 600 giây thì để nhịp sau.
+export const TICK_TEST_BUDGET_MS = 2_700_000;
 export const MAX_TEST_MS = 1_200_000;
 export const MIN_TEST_MS = 600_000;
 const MODEL_NAME = { opus: 'Opus', sonnet: 'Sonnet' };
@@ -157,8 +157,8 @@ export async function runTick({ now = new Date(), deps }) {
     confirm: `node scripts/pm-opened.mjs relayed --pr ${r.pr} --head ${r.head} --session ${r.session}`,
   }));
 
-  // 9. PO có thể vắng (PO 04/12): mỗi giờ (nhịp :15) chuyển dòng "Lỗi hệ thống" / "Cần anh quyết" sang PM chat để PM chat
-  //    tự kiểm và sửa; vẫn giữ trong báo cáo PO. Lỗi kéo dài lặp lại ở nhịp :15 sau, lỗi thoáng qua ở :45 thì bỏ.
+  // 9. PO có thể vắng (PO 04/12): mỗi giờ (mỗi nhịp, phút 15) chuyển dòng "Lỗi hệ thống" / "Cần anh quyết" sang PM chat để PM chat
+  //    tự kiểm và sửa; vẫn giữ trong báo cáo PO. Lỗi kéo dài lặp lại ở nhịp giờ sau, lỗi thoáng qua thì bỏ.
   if (now.getUTCMinutes() < 30) {
     pmChatLines.push(...poLines.filter((l) => /^(Lỗi hệ thống|Cần anh quyết):/.test(l)).map((l) => `PM trực chuyển: ${l}`));
   }

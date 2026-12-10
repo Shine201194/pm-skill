@@ -111,7 +111,7 @@ describe('runTick: test và merge', () => {
     await runTick({ now: AT_45, deps: w.deps });
     expect(w.calls.filter((c) => c[0] === 'test').map((c) => c[1])).toEqual([5]);
   });
-  it('ngân sách test cả nhịp 1500 giây: PR đầu tối đa 1200 giây, PR sau nhận phần còn lại; còn < 600 giây thì để nhịp sau (05/12)', async () => {
+  it('ngân sách test cả nhịp 2700 giây: mỗi PR tối đa 1200 giây, PR sau nhận phần còn lại; còn < 600 giây thì để nhịp sau (PO 10/12)', async () => {
     const mk = (spent) => {
       let t = 0;
       const w = world({ gates: [emptyGate([act(5, 'test'), act(6, 'test')])] });
@@ -122,10 +122,13 @@ describe('runTick: test và merge', () => {
     };
     const a = mk(900_000);
     await runTick({ now: AT_45, deps: a.w.deps });
-    expect(a.budgets).toEqual([[5, 1_200_000], [6, 600_000]]);
-    const b = mk(1_100_000);
+    expect(a.budgets).toEqual([[5, 1_200_000], [6, 1_200_000]]);
+    const b = mk(1_700_000);
     await runTick({ now: AT_45, deps: b.w.deps });
-    expect(b.budgets).toEqual([[5, 1_200_000]]);
+    expect(b.budgets).toEqual([[5, 1_200_000], [6, 1_000_000]]);
+    const c = mk(2_200_000);
+    await runTick({ now: AT_45, deps: c.w.deps });
+    expect(c.budgets).toEqual([[5, 1_200_000]]);
   });
   it('conflict/notify → nhắc tác giả; takeover → chỉ gắn nhãn (phiên việc cho PR đến từ scan.needs_session)', async () => {
     const w = world({ gates: [emptyGate([act(3, 'conflict'), act(4, 'notify', { kind: 'protected' }), act(8, 'takeover')])] });
