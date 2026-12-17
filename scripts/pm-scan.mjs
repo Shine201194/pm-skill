@@ -16,6 +16,9 @@ import { formatVnIso, vnYear } from './lib/time.mjs';
 
 /** Tối đa số phiên việc (pm-viec) mở cùng lúc. */
 export const MAX_SESSIONS = 3;
+export const SOLO_LABEL = 'chay-mot-minh';
+/** Số Issue trong dòng `**Phụ thuộc:** #a, #b` của mô tả Issue ("—" hay không có dòng → không phụ thuộc). */
+export const issueDeps = (i) => { const m = /\*\*Phụ thuộc:\*\*([^\n]*)/.exec(String(i.body ?? '')); return m ? [...m[1].matchAll(/#(\d+)/g)].map((x) => Number(x[1])) : []; };
 
 const short = (s, n = 90) => (String(s ?? '').length > n ? `${String(s).slice(0, n - 1)}…` : String(s ?? ''));
 const labels = (i) => (i.labels ?? []).map((l) => (typeof l === 'string' ? l : l.name));
@@ -42,15 +45,25 @@ export async function runScan({
   const inHistory = new Set(reg.history.map((h) => h.issue));
   // Dòng chờ archive vẫn giữ chỗ tới khi PM trực xóa dòng sổ (phiên có thể còn chạy): không vượt MAX_SESSIONS.
   let free = MAX_SESSIONS - reg.rows.length;
+  // PO 17/12: việc cần chính xác tuyệt đối (nhãn `chay-mot-minh`) chạy một mình: chỉ mở khi không còn phiên việc nào, và khi
+  // nó đang chạy thì không mở thêm. Issue có dòng "**Phụ thuộc:** #a, #b" chỉ mở khi mọi Issue đó đã đóng.
+  const openNums = new Set(openIssues.map((i) => i.number));
+  let soloRunning = rowIssues.some((i) => i && labels(i).includes(SOLO_LABEL));
+  let busy = reg.rows.length > 0;
   const needsSession = openIssues
     .filter((i) => !TRACKING_ISSUES.has(i.number) && !hasRow.has(i.number) && labels(i).includes('pm-viec'))
     .sort((a, b) => a.number - b.number)
     .map((i) => {
-      const canStart = free > 0;
-      if (canStart) free--;
+      const solo = labels(i).includes(SOLO_LABEL);
+      let blocked = null;
+      if (issueDeps(i).some((n) => openNums.has(n))) blocked = 'deps';
+      else if (soloRunning || (solo && busy)) blocked = 'solo';
+      else if (free <= 0) blocked = 'full';
+      const canStart = !blocked;
+      if (canStart) { free--; busy = true; if (solo) soloRunning = true; }
       return {
         number: i.number, kind: i.pull_request ? 'pr' : 'issue', title: short(i.title), can_start: canStart,
-        ...(canStart ? {} : { blocked: 'full' }), ...(inHistory.has(i.number) ? { in_history: true } : {}),
+        ...(blocked ? { blocked } : {}), ...(inHistory.has(i.number) ? { in_history: true } : {}),
       };
     });
 
