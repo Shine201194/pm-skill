@@ -26,9 +26,30 @@ export const DEPS_PATHS = /^(package\.json|package-lock\.json|npm-shrinkwrap\.js
 export const DOCS_PATHS = /^(docs\/|public\/assets\/)|\.md$/;
 // D-035: PR đổi hình ảnh hoặc màn hình game phải được chấm cạnh concept trước khi merge.
 // PO 09/12: Sonnet chấm; Opus khi Sonnet ghi pm-needs-opus, từ vòng 3, hoặc PR có file khó/luật.
-/** Số lần FAIL (head khác nhau) trước khi vòng chấm hình kế tiếp dùng Opus (PO 09/12). */
-export const VISUAL_OPUS_AFTER_FAILS = 2;
-export const VISUAL_PATHS = /^(public\/assets\/(?!.*\.md$)|src\/game\/(scenes|ui|field)\/)/;
+export const VISUAL_PATHS = /^(public\/assets\/(?!.*\.md$)|src\/game\/(scenes|ui|field|iso)\/)/;
+// D-040 (PO 17/12): hình ảnh/UI do hai dev làm và duyệt chéo. PR dev có đổi màn hình/ảnh và mọi file trong SONNET_PATHS
+// (không phải file luật) → dev còn lại duyệt bằng dòng `DUYỆT: ĐẠT|CẦN SỬA <sha>`; không mở phiên AI. PR của PM đổi màn hình
+// → Opus (code) + một dev ĐẠT (hình). Không còn phiên AI chấm hình (D-035 bị thay cho phần này).
+export const DEVS = ['luthecat0202', 'Lycat0202'];
+const DEV_VERDICT = /^DUYỆT:\s*(ĐẠT|CẦN SỬA)\s+([0-9a-z]{7,40})\s*$/i;
+
+/** Verdict hình ảnh của dev: dòng riêng `DUYỆT: ĐẠT|CẦN SỬA <sha>` (dòng khớp cuối cùng của bình luận, bỏ khối code/trích dẫn). */
+export function parseDevVerdicts(comments) {
+  const out = [];
+  for (const c of comments ?? []) {
+    const login = c.user?.login;
+    if (!DEVS.includes(login)) continue;
+    const text = String(c.body ?? '').replace(/```[\s\S]*?(```|$)/g, '').split('\n').filter((l) => !l.trimStart().startsWith('>'));
+    const m = text.map((l) => DEV_VERDICT.exec(l.trim())).filter(Boolean).at(-1);
+    if (m) out.push({ result: m[1].toUpperCase() === 'ĐẠT' ? 'PASS' : 'FAIL', sha: m[2].toLowerCase(), login, at: new Date(c.created_at).getTime() });
+  }
+  return out;
+}
+/** Verdict dev mới nhất cho head (sha là tiền tố của head), từ dev được phép (không phải tác giả). */
+export function devVerdictFor(pr, allowed) {
+  const head = String(pr.headSha).toLowerCase();
+  return parseDevVerdicts(pr.comments).filter((v) => allowed.includes(v.login) && head.startsWith(v.sha)).reduce((b, v) => (!b || v.at >= b.at ? v : b), null);
+}
 
 /** Chọn người duyệt AI (D-030): Opus cho core/scripts/package/luật hoặc PR của PM; Sonnet cho phần còn lại. */
 export const pickReviewer = (files, { isPmPr = false } = {}) => (isPmPr || (files ?? []).some((f) => !SONNET_PATHS.test(f) || RULE_PATHS.test(f) || OPUS_RULE_PATHS.test(f)) ? 'opus' : 'sonnet');
@@ -176,6 +197,16 @@ export function decideGate(pr, ctx) {
   // Chỉ tài liệu/asset và không đổi luật: không test, không review AI (D-017).
   if (!touchesCode && !touchesRules && !touchesVisual) return { action: 'merge', reason: 'PR chỉ có tài liệu (D-017)' };
 
+  // D-040: PR hình ảnh/UI của dev → dev còn lại duyệt (không AI). Có code thì vẫn cần pm-test PASS trên (head, main hiện tại).
+  const devVisual = !isPm && DEVS.includes(pr.author) && touchesVisual && !touchesRules && files.every((f) => SONNET_PATHS.test(f) && !OPUS_RULE_PATHS.test(f));
+  const devGate = (allowed, prefix) => {
+    const dv = devVerdictFor(pr, allowed);
+    const who = allowed.map((l) => `@${l}`).join(' hoặc ');
+    if (!dv) return hasMarker(pr.comments, `<!-- nudge-dev-review sha=${head} -->`) > -Infinity ? wait(`${prefix}chờ ${who} duyệt hình ảnh (DUYỆT: ĐẠT <sha>)`) : { action: 'notify', kind: 'dev-review', reviewers: allowed, reason: `${prefix}nhắc ${who} duyệt hình ảnh (D-040)` };
+    if (dv.result === 'FAIL') return wait(`${prefix}@${dv.login} duyệt CẦN SỬA: chờ tác giả sửa và push`);
+    return null;
+  };
+
   // D-030: CHANGES_REQUESTED của dev KHÔNG chặn merge (Opus đọc làm tham khảo); không còn dev approve / 12 giờ.
   const forHead = tests.filter((t) => t.sha === head);
   // `docsOnlyBases`: các main cũ mà từ đó tới main hiện tại chỉ đổi tài liệu → kết quả test vẫn dùng được (PO 09/12).
@@ -185,6 +216,13 @@ export function decideGate(pr, ctx) {
     if (lastTest?.result === 'FAIL') return wait('test đỏ trên (head, main) hiện tại: tác giả sửa rồi push (hoặc PM chạy lại --test)');
     // Review cần pm-test PASS cho head (bất kể main lúc đó); nếu chưa có thì test trước.
     if (!lastTest && !forHead.some((t) => t.result === 'PASS')) return { action: 'test', reason: 'chưa có pm-test cho head' };
+  }
+
+  if (devVisual) {
+    const g = devGate(DEVS.filter((l) => l !== pr.author), '');
+    if (g) return g;
+    if (touchesCode && lastTest?.result !== 'PASS') return { action: 'test', reason: 'main đã đổi kể từ lần test gần nhất' };
+    return { action: 'merge', reason: `${touchesCode ? 'pm-test xanh, ' : ''}dev duyệt ĐẠT (D-040)` };
   }
 
   // Giới hạn vòng duyệt: CẦN SỬA lần 3 trên cùng PR (đếm theo head khác nhau).
@@ -202,11 +240,9 @@ export function decideGate(pr, ctx) {
 
   // Người duyệt bắt buộc (D-032, PO 03/12): PR của PM (Sonnet hay Opus viết) → Opus duyệt; PR dev → Sonnet, phần khó/quan trọng
   // (core, scripts, package, file luật, file cấu hình), PR dev bị PM nhận lại, hoặc Sonnet ghi "cần Opus" → Opus.
-  // Chấm hình ảnh (PO 09/12): Sonnet chấm; Opus khi Sonnet ghi cần Opus hoặc từ vòng thứ 3 (đã FAIL trên 2 head khác).
+  // D-040: không còn phiên AI chấm hình; PR hình ảnh của dev do dev duyệt (nhánh devVisual ở trên).
   // Đếm FAIL trên các head KHÁC head hiện tại; head hiện tại bị FAIL thì vẫn cần Opus (review #27: Sonnet PASS đến muộn không được lách).
-  const otherFails = [...failShas].filter((sha) => sha !== head).length;
-  const visualRound3 = touchesVisual && otherFails >= VISUAL_OPUS_AFTER_FAILS;
-  const escalated = verdicts.some((v) => v.sha === head && v.needsOpus) || (taken && failShas.size >= MAX_FAILS) || visualRound3;
+  const escalated = verdicts.some((v) => v.sha === head && v.needsOpus) || (taken && failShas.size >= MAX_FAILS);
   const reviewer = touchesRules || escalated ? 'opus' : pickReviewer(files, { isPmPr: pmPr });
   const satisfied = (v) => v.reviewer === 'opus' || (reviewer === 'sonnet' && !v.needsOpus);
   const last = latest(verdicts.filter((v) => v.sha === head && satisfied(v)));
@@ -216,12 +252,18 @@ export function decideGate(pr, ctx) {
   if (wantsReview) {
     // Mỗi PR mỗi nhịp tối đa một lượt: đã mở phiên cho head này gần đây (và chưa có /review mới hơn) thì chờ.
     if (dispatchedAt > -Infinity && ctx.now.getTime() - dispatchedAt < REVIEW_DISPATCH_MINUTES * 60000 && lastAsk <= dispatchedAt) return wait('phiên review đã mở cho head này (đang chạy), chờ verdict');
-    return { action: 'review', reviewer, ...(touchesVisual ? { visual: true } : {}), reason: !last ? `chưa có verdict ${reviewer === 'opus' ? 'Opus ' : ''}cho head` : '/review mới hơn verdict cuối' };
+    return { action: 'review', reviewer, reason: !last ? `chưa có verdict ${reviewer === 'opus' ? 'Opus ' : ''}cho head` : '/review mới hơn verdict cuối' };
   }
   if (last.result === 'FAIL') return wait('review CẦN SỬA (verdict FAIL): chờ tác giả sửa và push');
 
   // pm-test phải đúng cặp (head, main hiện tại): main đổi → test lại (thay cho job integration).
   if (touchesCode && lastTest?.result !== 'PASS') return { action: 'test', reason: 'main đã đổi kể từ lần test gần nhất' };
+
+  // D-040: PR của PM đổi màn hình cần thêm một dev ĐẠT về hình ảnh (sau khi Opus ĐẠT code).
+  if (isPm && touchesVisual) {
+    const g = devGate(DEVS, 'Opus ĐẠT; ');
+    if (g) return g;
+  }
 
   // PR đổi luật: chỉ cần Opus ĐẠT (D-034, PO chốt 03/12); sau merge, runMerge đăng lên Rule Change Report.
   if (touchesRules) return { action: 'merge', ruleChange: true, reason: `${touchesCode ? 'pm-test xanh, ' : ''}Opus ĐẠT, đổi luật (D-034)` };
