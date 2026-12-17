@@ -167,14 +167,14 @@ describe('runTest: bản clone riêng, user riêng, mạng riêng (PO chốt 03/
     expect(s.posts).toHaveLength(1);
     expect(s.posts[0][1]).toContain(`<!-- pm-test: PASS sha=${HEAD} base=${MAIN} -->`);
   });
-  it('playwright: số worker = số CPU (tối thiểu 3) và ngân sách mặc định 1200 giây (05/12: 324 test mất 10–13 phút)', async () => {
+  it('playwright: số worker = số CPU (tối thiểu 3) và ngân sách mặc định 1800 giây (17/12: 431 test mất 16–20 phút)', async () => {
     const s = setup();
     await go(s);
     const pw = find(s, 'npx', 'playwright');
     const w = pw.args[pw.args.indexOf('--workers') + 1];
     expect(w).toBe(String(Math.min(8, Math.max(3, availableParallelism()))));
-    expect(pw.opts.timeoutMs).toBeGreaterThan(1_100_000);
-    expect(pw.opts.timeoutMs).toBeLessThanOrEqual(1_200_000);
+    expect(pw.opts.timeoutMs).toBeGreaterThan(1_700_000);
+    expect(pw.opts.timeoutMs).toBeLessThanOrEqual(1_800_000);
   });
   it('không dùng worktree của repoDir: mọi lệnh chạy code PR có cwd là bản clone riêng, repoDir chỉ bị đọc/fetch bằng lệnh tin cậy', async () => {
     const s = setup();
