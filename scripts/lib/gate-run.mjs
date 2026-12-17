@@ -145,6 +145,8 @@ export async function runMerge({ client, number, now = new Date() }) {
 const NUDGES = {
   conflict: (pr) => `<!-- nudge-conflict sha=${pr.headSha} -->
 @${pr.author} PR này đang **conflict với \`main\`**. Hãy chạy \`git fetch origin && git merge origin/main\` trên branch của bạn, giải conflict, chạy lại \`npm run check\`, rồi push (không force-push). Kẹt thì bình luận trên PR kèm file bị conflict (PM trực đọc ở nhịp kế tiếp).\n\n— PM (Claude)`,
+  'dev-review': (pr, d) => `<!-- nudge-dev-review sha=${pr.headSha} -->
+${(d.reviewers ?? []).map((l) => `@${l}`).join(' hoặc ')} nhờ duyệt **hình ảnh/UI** của PR này (D-040): kéo branch, chơi thử, so với art bible \`docs/design/ART_ISO.md\` + style tile, rồi bình luận một dòng riêng ở cuối: \`DUYỆT: ĐẠT ${String(pr.headSha).slice(0, 7)}\` hoặc \`DUYỆT: CẦN SỬA ${String(pr.headSha).slice(0, 7)}\` + danh sách lỗi. Lệch art bible là lỗi chặn.\n\n— PM (Claude)`,
   protected: (pr) => `<!-- nudge-protected sha=${pr.headSha} -->
 @${pr.author} PR của dev không được sửa \`.github/\` (D-010): cổng merge không tự merge được PR này. Hãy tách phần \`.github/\` ra khỏi PR (PM xử lý workflow trong phiên PM), rồi push.\n\n— PM (Claude)`,
 };
@@ -154,7 +156,7 @@ export async function runNotify({ client, number, now = new Date() }) {
   const { pr, decision } = await loadOne(client, number, now);
   const kind = decision.action === 'conflict' ? 'conflict' : decision.action === 'notify' ? decision.kind : null;
   if (!kind) return { ok: true, posted: false, pr: number, action: decision.action, reason: decision.reason };
-  await client.post(`${R}/issues/${number}/comments`, NUDGES[kind](pr));
+  await client.post(`${R}/issues/${number}/comments`, NUDGES[kind](pr, decision));
   return { ok: true, posted: true, pr: number, kind };
 }
 
