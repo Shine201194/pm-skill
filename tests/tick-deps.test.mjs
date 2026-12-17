@@ -122,7 +122,7 @@ describe('realDeps.failRelays: đọc sổ #47 + PR mở', () => {
       },
     };
     const d = realDeps({ client, now: NOW, repoDir: '/x/', mods: {}, fileExists: () => false });
-    expect(await d.failRelays()).toEqual([{ pr: 900, head: H, session: row.session, url: 'u1' }]);
+    expect(await d.failRelays()).toEqual([{ pr: 900, head: H, session: row.session, url: 'u1', kind: 'verdict' }]);
   });
 });
 
