@@ -114,3 +114,28 @@ describe('pm-scan: phiên PM chat cũ chờ archive', () => {
     expect(r.fixed_archive.map((x) => x.session)).toEqual(['session_01FAKE000000000004']);
   });
 });
+
+describe('pm-scan: phụ thuộc và việc chạy một mình (PO 17/12)', () => {
+  const pv = (n, o = {}) => issue(n, { labels: [{ name: 'pm-viec' }, ...(o.solo ? [{ name: 'chay-mot-minh' }] : [])], body: o.deps ? `**Phụ thuộc:** ${o.deps}\n` : '' });
+  const empty = { registry: REG.replace(/\| #59[^\n]*\n/, '').replace(/\| #60[^\n]*\n/, '') };
+  it('Issue có phụ thuộc còn mở → không mở phiên (blocked deps)', async () => {
+    const r = await world({ ...empty, openIssues: [pv(243, { solo: false }), pv(244, { deps: '#243' })] }).run();
+    expect(r.needs_session.map((x) => [x.number, x.can_start, x.blocked])).toEqual([[243, true, undefined], [244, false, 'deps']]);
+  });
+  it('phụ thuộc đã đóng (không còn trong Issue mở) → mở được; "—" là không phụ thuộc', async () => {
+    const r = await world({ ...empty, openIssues: [pv(244, { deps: '#243, #249' }), pv(245, { deps: '—' })] }).run();
+    expect(r.needs_session.map((x) => [x.number, x.can_start])).toEqual([[244, true], [245, true]]);
+  });
+  it('việc chạy một mình: chỉ mở khi không còn phiên nào; mở rồi thì không mở thêm việc khác', async () => {
+    const r = await world({ ...empty, openIssues: [pv(243, { solo: true }), pv(245), pv(286)] }).run();
+    expect(r.needs_session.map((x) => [x.number, x.can_start, x.blocked])).toEqual([[243, true, undefined], [245, false, 'solo'], [286, false, 'solo']]);
+  });
+  it('còn phiên đang chạy → việc một mình chờ, việc nhỏ khác vẫn mở được (không chặn hàng đợi)', async () => {
+    const r = await world({ openIssues: [pv(282, { solo: true }), pv(286)] }).run();
+    expect(r.needs_session.map((x) => [x.number, x.can_start, x.blocked])).toEqual([[282, false, 'solo'], [286, true, undefined]]);
+  });
+  it('đang có phiên của việc một mình → không mở thêm gì', async () => {
+    const r = await world({ rowIssues: { 59: issue(59, { labels: [{ name: 'chay-mot-minh' }] }), 60: issue(60) }, openIssues: [pv(286)] }).run();
+    expect(r.needs_session.map((x) => [x.number, x.can_start, x.blocked])).toEqual([[286, false, 'solo']]);
+  });
+});
