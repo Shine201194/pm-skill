@@ -6,7 +6,7 @@
 //   node scripts/pm-opened.mjs sprint   --sprint S1 --session session_X
 //   node scripts/pm-opened.mjs archived --session session_X
 //   node scripts/pm-opened.mjs woke     --session session_X   (đã nhắn "làm tiếp" vào phiên kẹt)
-//   node scripts/pm-opened.mjs relayed  --pr N --head SHA --session session_X   (đã send_message verdict FAIL vào phiên)
+//   node scripts/pm-opened.mjs relayed  --pr N --head SHA --session session_X   (đã send_message verdict hoặc pm-test FAIL vào phiên)
 import { parseArgs } from 'node:util';
 import { cliMain, isMain } from './lib/cli.mjs';
 import { archivedMarker, conflictOpenedMarkers, reviewOpenedMarkers, sprintOpenedMarker, wokeMarker } from './lib/dispatch.mjs';
@@ -44,7 +44,7 @@ export async function runOpened(argv, { client = createClient() } = {}) {
     await comment(client, REGISTRY, 'Đã nhắn phiên kẹt làm tiếp.', wokeMarker(v.session));
   } else if (cmd === 'relayed') {
     if (!/^[1-9]\d*$/.test(String(v.pr))) throw new PmError(`Giá trị không hợp lệ: --pr ${v.pr}`);
-    await comment(client, Number(v.pr), 'PM trực đã chuyển verdict FAIL của commit này vào phiên đang làm PR.', relayedMarker({ head: v.head, session: v.session }));
+    await comment(client, Number(v.pr), 'PM trực đã chuyển kết quả FAIL của commit này vào phiên đang làm PR.', relayedMarker({ head: v.head, session: v.session }));
   } else {
     throw new PmError(`Lệnh không hợp lệ: ${cmd ?? '(trống)'}. Dùng review, conflict, sprint, archived, woke hoặc relayed`);
   }

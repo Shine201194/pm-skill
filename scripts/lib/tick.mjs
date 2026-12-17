@@ -148,12 +148,12 @@ export async function runTick({ now = new Date(), deps }) {
     }
   }
 
-  // 8. Verdict FAIL trên head hiện tại của PR do phiên PM đang làm → PM trực send_message vào phiên đó (đăng ký theo dõi PR
+  // 8. Verdict FAIL hoặc pm-test FAIL (17/12) trên head hiện tại của PR do phiên PM đang làm → PM trực send_message vào phiên đó (đăng ký theo dõi PR
   //    không đánh thức phiên với bình luận của chính tài khoản PM, PO 04/12). Gửi xong mới chạy `confirm` (dấu trên PR).
   const relays = (await guard('tìm verdict FAIL cần chuyển vào phiên', () => deps.failRelays())) ?? [];
   const sessionMessages = relays.map((r) => ({
     session: r.session, pr: r.pr,
-    message: `PM trực: PR #${r.pr} có verdict FAIL trên head ${String(r.head).slice(0, 7)}: ${r.url}. Đăng ký theo dõi PR không báo verdict này cho bạn. Đọc verdict, sửa đúng các lỗi chặn merge (TDD), npm run check + npm run test:e2e xanh, push lên chính nhánh của PR (không force-push), bình luận tóm tắt.`,
+    message: `PM trực: PR #${r.pr} có ${r.kind === 'test' ? 'pm-test FAIL (test cổng merge đỏ)' : 'verdict FAIL'} trên head ${String(r.head).slice(0, 7)}: ${r.url}. Đăng ký theo dõi PR không báo kết quả này cho bạn. Đọc kết quả, ${r.kind === 'test' ? 'tái hiện test đỏ trên bản gộp main, tìm nguyên nhân gốc (không skip, không chờ cố định), sửa' : 'sửa đúng các lỗi chặn merge'} (TDD), npm run check + npm run test:e2e xanh, push lên chính nhánh của PR (không force-push), bình luận tóm tắt.`,
     confirm: `node scripts/pm-opened.mjs relayed --pr ${r.pr} --head ${r.head} --session ${r.session}`,
   }));
 
