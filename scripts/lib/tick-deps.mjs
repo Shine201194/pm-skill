@@ -12,6 +12,7 @@ import { collectGateInput, postMarker, runGate, runMerge, runNotify, runTakeover
 import { fetchRegistryIssue } from './github-data.mjs';
 import { parseRegistry } from './registry-doc.mjs';
 import { failRelays } from './relay.mjs';
+import { pendingQuestions } from './questions.mjs';
 import { runTest } from './gate-test.mjs';
 
 export const SPRINT_DISPATCH_HOURS = 6;
@@ -42,6 +43,11 @@ export function realDeps({ client, now = new Date(), repoDir, mods, fileExists =
     markDaily: (key) => post(`<!-- pm-daily date=${key} -->`, `Đã tổng kết ngày (PM trực, ${key}).`),
     sprintDispatched: async (name) => pmMarker(await registryComments(), `<!-- pm-session-open sprint ${name} `)
       .some((c) => now.getTime() - new Date(c.created_at).getTime() < SPRINT_DISPATCH_HOURS * 3600000),
+    // "Hỏi PM:" (PO 18/12): bình luận Issue/PR toàn repo trong 6 giờ (đủ cho mốc báo PO 240–300 phút).
+    questions: async () => {
+      const qSince = encodeURIComponent(new Date(now.getTime() - 6 * 3600000).toISOString());
+      return pendingQuestions(await client.getAll(`${R}/issues/comments?since=${qSince}&sort=created&direction=asc`, { maxPages: 5, softCap: true }), now);
+    },
     failRelays: async () => {
       const rows = parseRegistry((await fetchRegistryIssue(client))?.body).rows;
       if (!rows.length) return [];

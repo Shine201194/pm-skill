@@ -145,3 +145,17 @@ describe('realDeps.wakeCandidates (PO 09/12)', () => {
     expect(list.at(-1)).toEqual({ session: 'session_SPR', label: 'Mốc sprint S3', woken: 1 });
   });
 });
+
+describe('realDeps.questions ("Hỏi PM:", PO 18/12)', () => {
+  it('đọc bình luận Issue/PR toàn repo trong 6 giờ gần đây rồi lọc câu hỏi chưa trả lời', async () => {
+    const paths = [];
+    const comments = [
+      { body: 'Hỏi PM: được sửa FarmScene không?', created_at: iso(0.5), user: { login: 'Lycat0202' }, issue_url: `https://api.github.com/${R}/issues/288`, html_url: 'u288' },
+      { body: 'xong', created_at: iso(0.2), user: { login: 'Lycat0202' }, issue_url: `https://api.github.com/${R}/issues/288`, html_url: 'u2' },
+    ];
+    const client = { getAll: async (p) => { paths.push(p); return comments; }, get: async () => ({}), post: async () => ({}) };
+    const d = realDeps({ client, now: NOW, repoDir: '/x/', mods: {}, fileExists: () => false });
+    expect(await d.questions()).toEqual([{ issue: 288, stage: 'new', author: 'Lycat0202', at: iso(0.5), url: 'u288', text: 'Hỏi PM: được sửa FarmScene không?' }]);
+    expect(paths).toEqual([`${R}/issues/comments?since=${encodeURIComponent(iso(6))}&sort=created&direction=asc`]);
+  });
+});
