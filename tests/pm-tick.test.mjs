@@ -11,7 +11,7 @@ const emptyGate = (actions = []) => ({ ok: true, main: 'm1', actions, waiting: [
 const act = (pr, action, extra = {}) => ({ pr, title: `PR ${pr}`, author: 'luthecat0202', action, reason: 'x', ...extra });
 
 /** Dựng deps giả: ghi lại thứ tự gọi; `gates` là danh sách kết quả lần lượt của gate (lần 2 sau khi test). */
-function world({ scan = emptyScan(), gates = [emptyGate()], daily = { done: true, lines: ['📅 Tổng kết ngày 02/12/2026'] }, fail = {}, finished = [], deadlines = { ok: true, ops: [] }, relays = [], wake = [] } = {}) {
+function world({ scan = emptyScan(), gates = [emptyGate()], daily = { done: true, lines: ['📅 Tổng kết ngày 02/12/2026'] }, fail = {}, finished = [], deadlines = { ok: true, ops: [] }, relays = [], wake = [], questions = [] } = {}) {
   const calls = [];
   const log = (name, ...a) => { calls.push([name, ...a]); if (fail[name]) throw new Error(fail[name]); };
   let g = 0;
@@ -32,6 +32,7 @@ function world({ scan = emptyScan(), gates = [emptyGate()], daily = { done: true
     finishedSessions: async () => { log('finishedSessions'); return finished; },
     failRelays: async () => { log('failRelays'); return relays; },
     wakeCandidates: async () => { log('wakeCandidates'); return wake; },
+    questions: async () => { log('questions'); return questions; },
   };
   return { deps, calls, names: () => calls.map((c) => c[0]) };
 }
@@ -40,13 +41,33 @@ describe('runTick: thứ tự', () => {
   it('quét → gate → test → gate lại → merge → nhắc hạn (nhịp :15) → tổng kết (nếu chưa)', async () => {
     const w = world({ gates: [emptyGate([act(1, 'test')]), emptyGate([act(1, 'merge')])], daily: { done: false, lines: ['L1'] } });
     await runTick({ now: AFTER_MIDNIGHT, deps: w.deps });
-    expect(w.names().filter((n) => !['dailyDone'].includes(n))).toEqual(['scan', 'applyScan', 'gate', 'test', 'gate', 'merge', 'finishedSessions', 'deadlines', 'daily', 'markDaily', 'failRelays', 'wakeCandidates']);
+    expect(w.names().filter((n) => !['dailyDone'].includes(n))).toEqual(['scan', 'applyScan', 'gate', 'test', 'gate', 'merge', 'finishedSessions', 'deadlines', 'daily', 'markDaily', 'failRelays', 'questions', 'wakeCandidates']);
   });
   it('không có test nào thì không gate lần 2', async () => {
     const w = world({ gates: [emptyGate([act(2, 'merge')])] });
     await runTick({ now: AT_45, deps: w.deps });
     expect(w.names().filter((n) => n === 'gate')).toHaveLength(1);
     expect(w.calls).toContainEqual(['merge', 2]);
+  });
+});
+
+describe('runTick: Hỏi PM (PO 18/12)', () => {
+  const q = (issue, stage) => ({ issue, stage, author: 'Lycat0202', at: '2026-12-02T17:00:00Z', url: `https://github.com/x/issues/${issue}#c`, text: `Hỏi PM: câu #${issue}` });
+  it('nhịp :15: câu mới và câu nhắc lại → PM chat; quá 4 giờ → báo PO (Cần anh quyết, cũng chuyển PM chat)', async () => {
+    const w = world({ questions: [q(5, 'new'), q(6, 'remind'), q(7, 'po')] });
+    const r = await runTick({ now: AFTER_MIDNIGHT, deps: w.deps });
+    expect(r.pm_chat_lines).toContain('PM trực chuyển: Hỏi PM trên #5 (Lycat0202): Hỏi PM: câu #5 — https://github.com/x/issues/5#c. Trả lời bằng bình luận bắt đầu "Trả lời PM:" trên cùng Issue/PR.');
+    expect(r.pm_chat_lines).toContain('PM trực chuyển: (nhắc lại, chưa trả lời sau 2 giờ) Hỏi PM trên #6 (Lycat0202): Hỏi PM: câu #6 — https://github.com/x/issues/6#c. Trả lời bằng bình luận bắt đầu "Trả lời PM:" trên cùng Issue/PR.');
+    expect(r.po_lines).toContain('Cần anh quyết: câu hỏi trên #7 (Lycat0202) chưa được PM trả lời sau 4 giờ: https://github.com/x/issues/7#c');
+    expect(r.pm_chat_lines.filter((l) => l.includes('#7'))).toHaveLength(1);
+  });
+  it('nhịp :45 không đọc câu hỏi; lỗi đọc → Lỗi hệ thống', async () => {
+    const a = world({ questions: [q(5, 'new')] });
+    await runTick({ now: AT_45, deps: a.deps });
+    expect(a.names()).not.toContain('questions');
+    const b = world({ fail: { questions: 'API 502' } });
+    const r = await runTick({ now: AFTER_MIDNIGHT, deps: b.deps });
+    expect(r.po_lines).toContain('Lỗi hệ thống: đọc câu hỏi "Hỏi PM:": API 502');
   });
 });
 

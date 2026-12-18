@@ -157,6 +157,17 @@ export async function runTick({ now = new Date(), deps }) {
     confirm: `node scripts/pm-opened.mjs relayed --pr ${r.pr} --head ${r.head} --session ${r.session}`,
   }));
 
+  // 8b. "Hỏi PM:" (PO 18/12): câu hỏi của dev / Claude Duet trên Issue/PR chưa có "Trả lời PM:" → PM chat (mới, nhắc lại sau 2 giờ);
+  //     sau 4 giờ báo PO. Mỗi giờ (:15); cửa sổ tuổi câu hỏi trong scripts/lib/questions.mjs bảo đảm mỗi mốc báo một lần.
+  if (now.getUTCMinutes() < 30) {
+    const asks = (await guard('đọc câu hỏi "Hỏi PM:"', () => deps.questions())) ?? [];
+    const hint = 'Trả lời bằng bình luận bắt đầu "Trả lời PM:" trên cùng Issue/PR.';
+    for (const q of asks) {
+      if (q.stage === 'po') poLines.push(`Cần anh quyết: câu hỏi trên #${q.issue} (${q.author}) chưa được PM trả lời sau 4 giờ: ${q.url}`);
+      else pmChatLines.push(`PM trực chuyển: ${q.stage === 'remind' ? '(nhắc lại, chưa trả lời sau 2 giờ) ' : ''}Hỏi PM trên #${q.issue} (${q.author}): ${q.text} — ${q.url}. ${hint}`);
+    }
+  }
+
   // 9. PO có thể vắng (PO 04/12): mỗi giờ (mỗi nhịp, phút 15) chuyển dòng "Lỗi hệ thống" / "Cần anh quyết" sang PM chat để PM chat
   //    tự kiểm và sửa; vẫn giữ trong báo cáo PO. Lỗi kéo dài lặp lại ở nhịp giờ sau, lỗi thoáng qua thì bỏ.
   if (now.getUTCMinutes() < 30) {
