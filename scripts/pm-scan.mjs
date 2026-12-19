@@ -17,6 +17,9 @@ import { formatVnIso, vnYear } from './lib/time.mjs';
 /** Tối đa số phiên việc (pm-viec) mở cùng lúc. */
 export const MAX_SESSIONS = 3;
 export const SOLO_LABEL = 'chay-mot-minh';
+// 19/12: chọn việc theo mức [P0]/[P1]/[P2] trong tiêu đề rồi mới tới số Issue (trước đây theo số: #266 P1 mở trước, chặn #282 P0 chạy một mình).
+// Không ghi mức → xếp sau P2.
+export const priorityRank = (i) => { const m = /\[P([0-2])\]/.exec(i.title ?? ''); return m ? Number(m[1]) : 3; };
 /** Số Issue trong dòng `**Phụ thuộc:** #a, #b` của mô tả Issue ("—" hay không có dòng → không phụ thuộc). */
 export const issueDeps = (i) => { const m = /\*\*Phụ thuộc:\*\*([^\n]*)/.exec(String(i.body ?? '')); return m ? [...m[1].matchAll(/#(\d+)/g)].map((x) => Number(x[1])) : []; };
 
@@ -52,7 +55,7 @@ export async function runScan({
   let busy = reg.rows.length > 0;
   const needsSession = openIssues
     .filter((i) => !TRACKING_ISSUES.has(i.number) && !hasRow.has(i.number) && labels(i).includes('pm-viec'))
-    .sort((a, b) => a.number - b.number)
+    .sort((a, b) => priorityRank(a) - priorityRank(b) || a.number - b.number)
     .map((i) => {
       const solo = labels(i).includes(SOLO_LABEL);
       let blocked = null;
