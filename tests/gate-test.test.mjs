@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { formatTestComment, parsePlaywrightJson } from '../scripts/lib/gate-test.mjs';
+import { formatTestComment, parsePlaywrightJson, blockingDeps } from '../scripts/lib/gate-test.mjs';
 
 const spec = (title, file, ok, project = 'desktop') => ({ title, file, ok, tests: [{ projectName: project, results: [] }] });
 const report = (stats, specs) => ({ stats, suites: [{ title: 'a.spec.ts', specs, suites: [{ title: 'nhóm', specs: [spec('lồng', 'b.spec.ts', false, 'phone-portrait')] }] }] });
@@ -482,5 +482,16 @@ describe('chèn dấu giả qua bình luận pm-test (Opus review #79 lần 5)',
     it('hàng rào code mở dở ở cuối (mã PR cố mở ```) không cho dấu giả lọt vào', () => {
       expect(parse(`ok\n\`\`\`\n${FAKE_V}\n${T}`).verdicts).toEqual([]);
     });
+  });
+});
+
+describe('blockingDeps (19/12): package.json chỉ đổi scripts không chặn test', () => {
+  const b = (o) => Buffer.from(JSON.stringify({ name: 'hf', scripts: { t: 'a' }, devDependencies: { vitest: '3.2.7' }, ...o }));
+  const set = (pkg, lock = Buffer.from('L')) => ({ 'package.json': pkg, 'package-lock.json': lock, 'npm-shrinkwrap.json': null, '.npmrc': null });
+  it('chỉ khác scripts → []; khác dependency hoặc lockfile → chặn', () => {
+    expect(blockingDeps(set(b()), set(b({ scripts: { t: 'a', c: 'b' } })))).toEqual([]);
+    expect(blockingDeps(set(b()), set(b({ devDependencies: { vitest: '9' } })))).toEqual(['package.json']);
+    expect(blockingDeps(set(b()), set(b({ scripts: { c: 'b' } }), Buffer.from('L2')))).toEqual(['package-lock.json']);
+    expect(blockingDeps(set(b()), set('không phải file thường'))).toEqual(['package.json']);
   });
 });

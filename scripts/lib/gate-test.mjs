@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pkgScriptsOnly } from './gate.mjs';
 import { PmError, REPO } from './gh.mjs';
 
 
@@ -137,6 +138,11 @@ export function diffDeps(a, b) {
     return !x.equals(y);
   });
 }
+/** 19/12: như diffDeps nhưng bỏ qua package.json khi chỉ khác "scripts" (node_modules vẫn cài từ lockfile của main). */
+export function blockingDeps(a, b) {
+  return diffDeps(a, b).filter((f) => !(f === 'package.json' && Buffer.isBuffer(a[f]) && Buffer.isBuffer(b[f])
+    && pkgScriptsOnly(a[f].toString('utf8'), b[f].toString('utf8'))));
+}
 const assertSafeDir = (p, what) => {
   const st = lstatSync(p);
   if (!st.isDirectory() || st.isSymbolicLink() || (st.mode & 0o022) !== 0 || (process.getuid && st.uid !== process.getuid())) {
@@ -267,7 +273,7 @@ export async function runTest({ client, number, repoDir, cacheRoot = join(tmpdir
     } else {
       // Cây PR (sau merge) phải có file dependency Y HỆT main: so NỘI DUNG file trên đĩa (không chỉ git diff). Mọi tiến trình
       // của sandbox đã chết (PID namespace) nên không còn gì ghi chen được trước bước check/Playwright.
-      const changedDeps = diffDeps(mainDeps, readDepsFiles(src));
+      const changedDeps = blockingDeps(mainDeps, readDepsFiles(src));
       if (changedDeps.length) throw new PmError(`PR đổi dependency (${changedDeps.join(', ')}): không tự test, PM kiểm tay`);
       log(`#${number}: npm run check`);
       const check = await inSandbox('npm', ['run', 'check'], { timeoutMs: Math.min(240_000, left()) });

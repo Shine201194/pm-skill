@@ -142,6 +142,19 @@ const hasMarker = (comments, marker) => (comments ?? []).filter((c) => isTrusted
  * ctx: {mainSha, now: Date, docsOnlyBases?: Set<sha>}
  * → {action: 'conflict'|'resolve_conflict'|'notify'|'test'|'review'|'merge'|'takeover'|'ask_po'|'wait', reason, reviewer?, kind?, ruleChange?}
  */
+// 19/12 (PR #331 kẹt 8 giờ): package.json chỉ đổi "scripts" thì không đổi dependency → cho đi luồng test bình thường.
+// So sánh JSON ở base và head sau khi bỏ "scripts" (khoá sắp xếp ổn định); thiếu hoặc hỏng → false (vẫn chờ PM kiểm tay).
+const stable = (v) => (Array.isArray(v) ? v.map(stable) : v && typeof v === 'object'
+  ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, stable(v[k])])) : v);
+export function pkgScriptsOnly(baseText, headText) {
+  try {
+    const [b, h] = [JSON.parse(baseText), JSON.parse(headText)];
+    if (!b || !h || typeof b !== 'object' || typeof h !== 'object') return false;
+    delete b.scripts; delete h.scripts;
+    return JSON.stringify(stable(b)) === JSON.stringify(stable(h));
+  } catch { return false; }
+}
+
 export function decideGate(pr, ctx) {
   const wait = (reason) => ({ action: 'wait', reason });
   const head = pr.headSha;
@@ -156,7 +169,9 @@ export function decideGate(pr, ctx) {
 
   if (pr.draft) return wait('draft');
   if (!files.length) return wait('PR không có file nào');
-  if (files.some((f) => DEPS_PATHS.test(f))) return wait('PR đổi dependency (package.json, package-lock.json, .npmrc): không tự test, PM kiểm tay');
+  const depFiles = files.filter((f) => DEPS_PATHS.test(f));
+  const scriptsOnly = depFiles.length === 1 && depFiles[0] === 'package.json' && pr.pkgScriptsOnly === true;
+  if (depFiles.length && !scriptsOnly) return wait('PR đổi dependency (package.json, package-lock.json, .npmrc): không tự test, PM kiểm tay');
   if (pr.filesIncomplete) return wait('danh sách file của PR không đầy đủ (PR quá lớn): không đoán, PM xem tay');
   // PR của dev không được sửa .github/ (chỉ PM sửa workflow).
   if (!isPm && files.some((f) => PROTECTED.test(f))) {

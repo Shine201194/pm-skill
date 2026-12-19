@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decideGate, parseMarkers, pickReviewer, reviewEffort, TRUSTED } from '../scripts/lib/gate.mjs';
+import { decideGate, parseMarkers, pkgScriptsOnly, pickReviewer, reviewEffort, TRUSTED } from '../scripts/lib/gate.mjs';
 
 const NOW = new Date('2026-12-03T05:00:00Z');
 const MAIN = 'main111';
@@ -520,7 +520,29 @@ describe('decideGate: PR đổi dependency không tự test (PO chốt 03/12)', 
   it('đổi tên khỏi package.json cũng tính (previous_filename đã gộp vào files)', () => {
     expect(decideGate(devPr({ files: ['docs/pkg.md', 'package.json'] }), ctx()).action).toBe('wait');
   });
+  it('19/12: package.json chỉ đổi "scripts" (pkgScriptsOnly) → test bình thường; còn đổi lockfile hoặc chưa xác định thì vẫn chờ', () => {
+    expect(decideGate(devPr({ files: ['scripts/x.mjs', 'package.json'], pkgScriptsOnly: true }), ctx()).action).toBe('test');
+    expect(decideGate(pmPr({ files: ['package.json'], pkgScriptsOnly: true }), ctx()).action).toBe('test');
+    expect(decideGate(devPr({ files: ['package.json', 'package-lock.json'], pkgScriptsOnly: true }), ctx()).action).toBe('wait');
+    expect(decideGate(devPr({ files: ['package.json'], pkgScriptsOnly: false }), ctx()).action).toBe('wait');
+    expect(decideGate(devPr({ files: ['package.json'] }), ctx()).action).toBe('wait');
+  });
   it('package.json trong thư mục con (fixtures) không phải dependency của dự án', () => {
     expect(decideGate(devPr({ files: ['tests/fixtures/package.json'] }), ctx()).action).toBe('test');
+  });
+});
+
+describe('pkgScriptsOnly (19/12)', () => {
+  const pkg = (o = {}) => JSON.stringify({ name: 'hf', scripts: { test: 'vitest run' }, devDependencies: { vitest: '3.2.7' }, ...o });
+  it('chỉ khác "scripts" → true (không phụ thuộc thứ tự khoá)', () => {
+    expect(pkgScriptsOnly(pkg(), pkg({ scripts: { test: 'vitest run', 'check:assets': 'vite-node a.mjs' } }))).toBe(true);
+    expect(pkgScriptsOnly(pkg(), JSON.stringify({ devDependencies: { vitest: '3.2.7' }, scripts: {}, name: 'hf' }))).toBe(true);
+  });
+  it('đổi dependency, engines, overrides hoặc JSON hỏng → false', () => {
+    expect(pkgScriptsOnly(pkg(), pkg({ devDependencies: { vitest: '3.2.8' } }))).toBe(false);
+    expect(pkgScriptsOnly(pkg(), pkg({ dependencies: { leftpad: '1.0.0' } }))).toBe(false);
+    expect(pkgScriptsOnly(pkg(), pkg({ overrides: { a: '1' } }))).toBe(false);
+    expect(pkgScriptsOnly(pkg(), '{oops')).toBe(false);
+    expect(pkgScriptsOnly(undefined, pkg())).toBe(false);
   });
 });
