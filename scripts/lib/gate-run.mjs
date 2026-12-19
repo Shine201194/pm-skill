@@ -1,7 +1,7 @@
 // Phần có I/O của cổng merge (Issue #78): đọc GitHub, chạy decideGate, thực thi merge / nhắc conflict.
 // Phần chạy test (worktree, npm, Playwright) nằm ở gate-test.mjs.
 import { PmError, REPO, RULE_REPORT_ISSUE } from './gh.mjs';
-import { CODE_PATHS, decideGate, parseMarkers, reviewEffort, RULE_PATHS } from './gate.mjs';
+import { CODE_PATHS, decideGate, parseMarkers, pkgScriptsOnly, reviewEffort, RULE_PATHS } from './gate.mjs';
 
 const R = `repos/${REPO}`;
 
@@ -14,6 +14,19 @@ async function loadPr(client, p) {
     client.getAll(`${R}/pulls/${n}/reviews`, { maxPages: 3, softCap: true }),
   ]);
   const names = [...new Set(files.flatMap((f) => [f.filename, f.previous_filename]).filter(Boolean).map(String))];
+  // 19/12: package.json chỉ đổi "scripts" thì không phải đổi dependency (decideGate cho test). Đọc lỗi → false (vẫn chờ PM).
+  let pkgScriptsOnlyFlag;
+  if (names.includes('package.json')) {
+    const read = async (ref) => {
+      const f = await client.get(`${R}/contents/package.json?ref=${ref}`);
+      return f?.encoding === 'base64' ? Buffer.from(String(f.content ?? ''), 'base64').toString('utf8') : undefined;
+    };
+    const baseSha = detail?.base?.sha;
+    const headSha = detail?.head?.sha ?? p.head?.sha;
+    pkgScriptsOnlyFlag = baseSha && headSha
+      ? await Promise.all([read(baseSha), read(headSha)]).then(([b, h]) => pkgScriptsOnly(b, h)).catch(() => false)
+      : false;
+  }
   return {
     labels: (detail?.labels ?? []).map((l) => (typeof l === 'string' ? l : l.name)),
     fileStats: files.map((f) => ({ filename: f.filename, additions: f.additions ?? 0, deletions: f.deletions ?? 0 })),
@@ -24,6 +37,7 @@ async function loadPr(client, p) {
     files: names,
     filesIncomplete: Number.isInteger(detail?.changed_files) && files.length < detail.changed_files,
     comments, reviews,
+    ...(pkgScriptsOnlyFlag === undefined ? {} : { pkgScriptsOnly: pkgScriptsOnlyFlag }),
   };
 }
 

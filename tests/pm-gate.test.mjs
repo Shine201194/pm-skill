@@ -19,6 +19,8 @@ function fake({ main = 'main1', prs = [] }) {
     if (p.labels) data[`${R}/pulls/${p.number}`].labels = p.labels.map((name) => ({ name }));
     for (const f of data[`${R}/pulls/${p.number}/files`]) Object.assign(f, p.stats ?? {});
     data[`${R}/pulls/${p.number}/reviews`] = p.reviews ?? [];
+    if (p.baseSha) data[`${R}/pulls/${p.number}`].base.sha = p.baseSha;
+    for (const [ref, text] of Object.entries(p.pkg ?? {})) data[`${R}/contents/package.json?ref=${ref}`] = text === null ? undefined : { encoding: 'base64', content: Buffer.from(text).toString('base64') };
   }
   const norm = (path) => path.replace(/([?&])per_page=100&page=\d+/, '').replace(/[?&]$/, '');
   const client = {
@@ -160,6 +162,22 @@ describe('collectGateInput', () => {
     const r = await collectGateInput(w.client);
     expect(r.mainSha).toBe('abc');
     expect(r.prs[0]).toMatchObject({ number: 3, author: 'Lycat0202', headSha: 'h3', files: ['docs/a.md'], mergeableState: 'clean' });
+  });
+});
+
+describe('collectGateInput: package.json chỉ đổi scripts (19/12)', () => {
+  const pkg = (scripts) => JSON.stringify({ name: 'hf', scripts, devDependencies: { vitest: '3.2.7' } });
+  const pr = (o) => ({ number: 31, author: 'Shine201194', headRef: 'claude/245-x', headSha: 'h31', baseSha: 'b31', files: ['scripts/a.mjs', 'package.json'], ...o });
+  it('đọc package.json ở base và head; chỉ khác scripts → pkgScriptsOnly true → runGate cho test', async () => {
+    const w = fake({ prs: [pr({ pkg: { b31: pkg({ t: 'a' }), h31: pkg({ t: 'a', c: 'b' }) } })] });
+    expect((await collectGateInput(w.client)).prs[0].pkgScriptsOnly).toBe(true);
+    expect((await runGate({ client: w.client, now: NOW })).actions).toEqual([expect.objectContaining({ pr: 31, action: 'test' })]);
+  });
+  it('đọc lỗi (không có file) → false; PR không đụng package.json → không đọc', async () => {
+    const w = fake({ prs: [pr({})] });
+    expect((await collectGateInput(w.client)).prs[0].pkgScriptsOnly).toBe(false);
+    const x = fake({ prs: [pr({ files: ['src/a.ts'] })] });
+    expect((await collectGateInput(x.client)).prs[0].pkgScriptsOnly).toBeUndefined();
   });
 });
 
