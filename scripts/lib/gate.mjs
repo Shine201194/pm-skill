@@ -146,10 +146,17 @@ const hasMarker = (comments, marker) => (comments ?? []).filter((c) => isTrusted
 // So sánh JSON ở base và head sau khi bỏ "scripts" (khoá sắp xếp ổn định); thiếu hoặc hỏng → false (vẫn chờ PM kiểm tay).
 const stable = (v) => (Array.isArray(v) ? v.map(stable) : v && typeof v === 'object'
   ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, stable(v[k])])) : v);
+const INSTALL_HOOKS = ['preinstall', 'install', 'postinstall', 'prepare', 'preprepare', 'postprepare', 'dependencies', 'prepublish'];
 export function pkgScriptsOnly(baseText, headText) {
   try {
     const [b, h] = [JSON.parse(baseText), JSON.parse(headText)];
     if (!b || !h || typeof b !== 'object' || typeof h !== 'object') return false;
+    // Review #41: base ở dạng chuẩn của npm (2 dấu cách) thì head cũng phải chuẩn, chặn khoá trùng đánh lừa người đọc diff.
+    const canon = (o, t) => `${JSON.stringify(o, null, 2)}\n` === t;
+    if (canon(b, baseText) && !canon(h, headText)) return false;
+    // Review #41: hook chạy lúc `npm install` / `npm ci` (không có --ignore-scripts) vẫn phải PM kiểm tay.
+    const hooks = (o) => JSON.stringify(INSTALL_HOOKS.map((k) => o.scripts?.[k] ?? null));
+    if (hooks(b) !== hooks(h)) return false;
     delete b.scripts; delete h.scripts;
     return JSON.stringify(stable(b)) === JSON.stringify(stable(h));
   } catch { return false; }

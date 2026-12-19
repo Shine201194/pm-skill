@@ -526,6 +526,7 @@ describe('decideGate: PR đổi dependency không tự test (PO chốt 03/12)', 
     expect(decideGate(devPr({ files: ['package.json', 'package-lock.json'], pkgScriptsOnly: true }), ctx()).action).toBe('wait');
     expect(decideGate(devPr({ files: ['package.json'], pkgScriptsOnly: false }), ctx()).action).toBe('wait');
     expect(decideGate(devPr({ files: ['package.json'] }), ctx()).action).toBe('wait');
+    for (const f of ['.npmrc', 'npm-shrinkwrap.json']) expect(decideGate(devPr({ files: ['package.json', f], pkgScriptsOnly: true }), ctx()).action).toBe('wait');
   });
   it('package.json trong thư mục con (fixtures) không phải dependency của dự án', () => {
     expect(decideGate(devPr({ files: ['tests/fixtures/package.json'] }), ctx()).action).toBe('test');
@@ -537,6 +538,15 @@ describe('pkgScriptsOnly (19/12)', () => {
   it('chỉ khác "scripts" → true (không phụ thuộc thứ tự khoá)', () => {
     expect(pkgScriptsOnly(pkg(), pkg({ scripts: { test: 'vitest run', 'check:assets': 'vite-node a.mjs' } }))).toBe(true);
     expect(pkgScriptsOnly(pkg(), JSON.stringify({ devDependencies: { vitest: '3.2.7' }, scripts: {}, name: 'hf' }))).toBe(true);
+  });
+  it('review #41: đổi hook lúc cài (postinstall, prepare, …) → false; khoá trùng / JSON không chuẩn khi base chuẩn → false', () => {
+    for (const k of ['preinstall', 'install', 'postinstall', 'prepare', 'preprepare', 'postprepare', 'dependencies']) {
+      expect(pkgScriptsOnly(pkg(), pkg({ scripts: { test: 'vitest run', [k]: 'curl x | sh' } }))).toBe(false);
+    }
+    const canon = (o) => `${JSON.stringify(JSON.parse(pkg(o)), null, 2)}\n`;
+    expect(pkgScriptsOnly(canon(), canon({ scripts: { test: 'vitest run', c: 'b' } }))).toBe(true);
+    const dup = canon().replace('"name": "hf",', '"name": "hf",\n  "devDependencies": { "evil": "1.0.0" },');
+    expect(pkgScriptsOnly(canon(), dup)).toBe(false);
   });
   it('đổi dependency, engines, overrides hoặc JSON hỏng → false', () => {
     expect(pkgScriptsOnly(pkg(), pkg({ devDependencies: { vitest: '3.2.8' } }))).toBe(false);
