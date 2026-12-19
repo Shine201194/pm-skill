@@ -134,6 +134,16 @@ describe('pm-scan: phụ thuộc và việc chạy một mình (PO 17/12)', () =
     const r = await world({ openIssues: [pv(282, { solo: true }), pv(286)] }).run();
     expect(r.needs_session.map((x) => [x.number, x.can_start, x.blocked])).toEqual([[282, false, 'solo'], [286, true, undefined]]);
   });
+  it('chọn theo ưu tiên P0 → P1 → P2 rồi mới tới số Issue: việc một mình P0 không bị việc P1 số nhỏ hơn chen trước (19/12: #266 chặn #282)', async () => {
+    const t = (n, p, o) => ({ ...pv(n, o), title: `[S6][${p}] Issue ${n}` });
+    const r = await world({ ...empty, openIssues: [t(266, 'P1'), t(282, 'P0', { solo: true }), t(283, 'P1', { solo: true })] }).run();
+    expect(r.needs_session.map((x) => [x.number, x.can_start, x.blocked])).toEqual([[282, true, undefined], [266, false, 'solo'], [283, false, 'solo']]);
+  });
+  it('không ghi P trong tiêu đề → xếp sau P2; cùng mức thì số nhỏ trước', async () => {
+    const t = (n, p) => ({ ...pv(n), title: p ? `[${p}] Issue ${n}` : `Issue ${n}` });
+    const r = await world({ ...empty, openIssues: [t(10), t(11, 'P2'), t(12, 'P0'), t(13, 'P0')] }).run();
+    expect(r.needs_session.map((x) => x.number)).toEqual([12, 13, 11, 10]);
+  });
   it('đang có phiên của việc một mình → không mở thêm gì', async () => {
     const r = await world({ rowIssues: { 59: issue(59, { labels: [{ name: 'chay-mot-minh' }] }), 60: issue(60) }, openIssues: [pv(286)] }).run();
     expect(r.needs_session.map((x) => [x.number, x.can_start, x.blocked])).toEqual([[286, false, 'solo']]);
