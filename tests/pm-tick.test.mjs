@@ -316,6 +316,21 @@ describe('runTick: nhắc hạn mỗi giờ, tổng kết một lần mỗi ngà
     const out = await runTick({ now: AT_15, deps: w.deps });
     expect(out.po_lines).toContain('Cần anh: #42 UI quà quá hạn 1 giờ 5 phút (người làm: Lucat)');
   });
+  it('PR cổng không tự xử lý ("PM xem tay" / "PM kiểm tay" / PM xử lý) → nhắn PM chat mỗi nhịp :15; PR chờ thường thì không nhắn (#374 nằm im 10 giờ)', async () => {
+    const waiting = [
+      { pr: 374, reason: 'danh sách file của PR không đầy đủ (PR quá lớn): không đoán, PM xem tay' },
+      { pr: 375, reason: 'PR đổi dependency (package.json, package-lock.json, .npmrc): không tự test, PM kiểm tay' },
+      { pr: 376, reason: 'PR của dev sửa `.github/`: không tự merge (D-010), PM xử lý trong phiên PM' },
+      { pr: 377, reason: 'draft' },
+      { pr: 378, reason: 'test đỏ trên (head, main) hiện tại: tác giả sửa rồi push (hoặc PM chạy lại --test)' },
+    ];
+    const g = { ...emptyGate(), waiting };
+    const a = await runTick({ now: AT_15, deps: world({ gates: [g] }).deps });
+    const b = await runTick({ now: AT_45, deps: world({ gates: [g] }).deps });
+    expect(a.pm_chat_lines).toEqual(waiting.slice(0, 3).map((w) => `PR #${w.pr} cần PM chat xử lý tay, cổng tự động không chạy: ${w.reason}`));
+    expect(a.po_lines.join()).not.toMatch(/#37[4-8]/);
+    expect(b.pm_chat_lines).toEqual([]);
+  });
   it('PR của PM conflict mà phiên gỡ chưa xong sau 2 giờ → nhắn PM chat (pm_chat_lines), không báo PO; đang gỡ thì không nhắn', async () => {
     const g = { ...emptyGate(), waiting: [{ pr: 90, reason: 'conflict với main: PR của PM, phiên gỡ chưa xong sau 2 giờ' }, { pr: 92, reason: 'conflict với main: PR của PM, đã mở phiên gỡ' }, { pr: 91, reason: 'draft' }] };
     const a = await runTick({ now: AT_15, deps: world({ gates: [g] }).deps });
