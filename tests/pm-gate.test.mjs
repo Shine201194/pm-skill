@@ -292,6 +292,9 @@ describe('D-030: effort, takeover, dấu giao việc, đổi luật (D-034)', ()
     expect(await run([nudge])).toEqual(want); // create_session hỏng ở nhịp trước: không có dấu mở
     expect(await run([nudge, botC(`<!-- pm-precheck-dispatch sha=${h} session=session_A -->`, 1)])).toEqual([]);
     expect(await run([nudge, botC(`<!-- pm-precheck-dispatch sha=${h} session=session_A -->`, 2)])).toEqual(want);
+    // Đã mở 2 lần cho head này mà vẫn không có kết quả: thôi, để dev duyệt như thường (mỗi phiên tốn một lượt Opus).
+    expect(await run([nudge, botC(`<!-- pm-precheck-dispatch sha=${h} session=session_A -->`, 5), botC(`<!-- pm-precheck-dispatch sha=${h} session=session_B -->`, 3)])).toEqual([]);
+    expect(await run([nudge, botC(`<!-- pm-precheck-dispatch sha=khac session=session_A -->`, 5), botC(`<!-- pm-precheck-dispatch sha=${h} session=session_B -->`, 3)])).toEqual(want);
     expect(await run([nudge, botC(`<!-- pm-precheck-dispatch sha=${h} session=session_A -->`, 2), botC(`Không thấy chỗ lệch\n<!-- pm-precheck-done sha=${h} -->`, 1.8)])).toEqual([]);
     expect(await run([nudge, { ...botC(`DUYỆT: ĐẠT ${h}`, 0.5), user: { login: 'luthecat0202' } }])).toEqual([]);
     expect(await run([], { author: 'Shine201194', headRef: 'claude/80-x' })).toEqual([]);

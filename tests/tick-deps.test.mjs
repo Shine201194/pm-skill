@@ -90,6 +90,15 @@ describe('realDeps: dấu trạng thái trên #47', () => {
     ], { prs: { 20: { state: 'open', head: { sha: 'dd0' } }, 21: { state: 'open', head: { sha: 'cc1' } }, 22: { state: 'closed', head: { sha: 'cc2' } } } });
     expect((await deps(f).finishedSessions()).map((x) => x.session)).toEqual(['session_K', 'session_M']);
   });
+  it('finishedSessions: phiên xem hình xong khi có pm-precheck-done đúng head của PM, head đổi hoặc PR đóng', async () => {
+    const o = (pr, s) => cm('Shine201194', `<!-- pm-session-open precheck pr=${pr} sha=aa1 session=session_${s} -->`, 2);
+    const open = { state: 'open', head: { sha: 'aa1' } };
+    const f = fake([o(1, 'A'), o(2, 'B'), o(3, 'C'), o(4, 'D'), o(5, 'E')], {
+      prs: { 1: open, 2: open, 3: { state: 'open', head: { sha: 'bb2' } }, 4: { state: 'closed', head: { sha: 'aa1' } }, 5: open },
+      prComments: { 1: [cm('Shine201194', 'ok\n<!-- pm-precheck-done sha=aa1 -->', 1)], 2: [cm('Lycat0202', '<!-- pm-precheck-done sha=aa1 -->', 1)], 5: [cm('Shine201194', '<!-- pm-precheck-done sha=cc3 -->', 1)] },
+    });
+    expect((await deps(f).finishedSessions()).map((x) => x.session)).toEqual(['session_A', 'session_C', 'session_D']);
+  });
   it('finishedSessions: review có verdict cho head MỚI HƠN (dev push sau khi mở phiên) cũng là xong', async () => {
     const f = fake([cm('Shine201194', '<!-- pm-session-open review pr=7 sha=aa7 session=session_A -->', 2)], {
       prs: { 7: { state: 'open' } },

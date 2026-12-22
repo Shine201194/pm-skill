@@ -130,10 +130,14 @@ export function parseMarkers(comments) {
   return { tests, verdicts, askPo };
 }
 
+/** Số phiên xem hình tối đa cho một head; quá thì để dev duyệt như thường. */
+export const MAX_PRECHECKS = 2;
 /** PO 22/12: head này còn cần phiên Opus xem hình trước (chưa có kết quả, chưa mở phiên hoặc phiên mở quá 90 phút mà không có kết quả). */
 const needsPrecheck = (pr, now) => {
   if (hasMarker(pr.comments, `<!-- pm-precheck-done sha=${pr.headSha} -->`) > -Infinity) return false;
-  return now.getTime() - hasMarker(pr.comments, `<!-- pm-precheck-dispatch sha=${pr.headSha} `) >= REVIEW_DISPATCH_MINUTES * 60000;
+  const opened = `<!-- pm-precheck-dispatch sha=${pr.headSha} `;
+  if ((pr.comments ?? []).filter((c) => isTrusted(c) && body(c).includes(opened)).length >= MAX_PRECHECKS) return false;
+  return now.getTime() - hasMarker(pr.comments, opened) >= REVIEW_DISPATCH_MINUTES * 60000;
 };
 
 /** Phiên gỡ conflict PR của PM mở quá lâu mà PR vẫn conflict → báo PO. */
