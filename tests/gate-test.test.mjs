@@ -73,6 +73,10 @@ describe('safeEnv: lệnh chạy code của PR không được thấy token (Opu
     const out = safeEnv(env);
     expect(Object.keys(out).sort()).toEqual(['CI', 'HOME', 'HTTPS_PROXY', 'LANG', 'NODE_EXTRA_CA_CERTS', 'PATH', 'PLAYWRIGHT_BROWSERS_PATH', 'npm_config_https_proxy']);
   });
+  it('giữ đúng 3 biến chọn bản vẽ WebGL nhanh của máy (22/12: bị lọc mất nên e2e chậm hơn nhiều lần, quá 30 phút), không mở cho CHROMIUM_* khác', () => {
+    const gl = { CHROMIUM_WEBGL_RENDERER: 'swiftshader-llvm-fast', CHROMIUM_WEBGL_RENDERER_FIRST: 'none', SWIFTSHADER_THREADS: '0' };
+    expect(safeEnv({ ...gl, CHROMIUM_FLAGS: '--x', CHROMIUM_WEBGL_RENDERER_TOKEN: 'x', VK_DRIVER_FILES: '/evil.json' })).toEqual(gl);
+  });
 });
 
 describe('sh: hết giờ phải giết cả nhóm tiến trình (Opus review #79, mục 4)', () => {
