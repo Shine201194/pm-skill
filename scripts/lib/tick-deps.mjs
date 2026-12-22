@@ -13,7 +13,7 @@ import { fetchRegistryIssue } from './github-data.mjs';
 import { parseRegistry } from './registry-doc.mjs';
 import { failRelays } from './relay.mjs';
 import { pendingQuestions } from './questions.mjs';
-import { runTest } from './gate-test.mjs';
+import { runCombined, runTest } from './gate-test.mjs';
 import { runBatch } from './gate-batch.mjs';
 
 export const SPRINT_DISPATCH_HOURS = 6;
@@ -37,7 +37,7 @@ export function realDeps({ client, now = new Date(), repoDir, mods, fileExists =
     takeover: (number) => runTakeover({ client, number, now }),
     test: (number, budgetMs) => runTest({ client, number, repoDir, ...(budgetMs ? { budgetMs } : {}) }),
     batch: (numbers, budgetMs) => runBatch({ client, numbers, repoDir, budgetMs }),
-    merge: (number) => runMerge({ client, number, now }),
+    merge: (number) => runMerge({ client, number, now, check: (n) => runCombined({ client, numbers: [n], checkOnly: true, repoDir }) }),
     marker: (number, marker) => postMarker({ client, number, marker, text: 'Cần PO quyết (PM trực đã báo trong phiên PM trực).' }),
     deadlines: () => mods.runDeadlines({ client, now }),
     dailyDone: async (key) => pmMarker(await registryComments(), `<!-- pm-daily date=${key} -->`).length > 0,

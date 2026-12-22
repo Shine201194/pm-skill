@@ -1,7 +1,8 @@
 // Phần có I/O của cổng merge (Issue #78): đọc GitHub, chạy decideGate, thực thi merge / nhắc conflict.
 // Phần chạy test (worktree, npm, Playwright) nằm ở gate-test.mjs.
 import { PmError, REPO, RULE_REPORT_ISSUE } from './gh.mjs';
-import { CODE_PATHS, decideGate, hasMarker, parseMarkers, pkgScriptsOnly, reviewEffort, RULE_PATHS } from './gate.mjs';
+import { assetCheckMarker, CODE_PATHS, decideGate, hasMarker, needsAssetCheck, parseMarkers, pkgScriptsOnly, reviewEffort, RULE_PATHS } from './gate.mjs';
+import { failedTests } from './gate-test.mjs';
 
 const R = `repos/${REPO}`;
 
@@ -128,10 +129,24 @@ async function cleanSquashMessage(client, number) {
   } catch { return undefined; }
 }
 
-/** Kiểm lại điều kiện ngay trước khi merge; chỉ merge khi decideGate vẫn trả `merge`. */
-export async function runMerge({ client, number, now = new Date() }) {
-  const { pr, decision } = await loadOne(client, number, now);
+/** Kiểm lại điều kiện ngay trước khi merge; chỉ merge khi decideGate vẫn trả `merge`. `check(n)` = runCombined checkOnly, cho PR chỉ có hình. */
+export async function runMerge({ client, number, now = new Date(), check }) {
+  let { pr, mainSha, decision } = await loadOne(client, number, now);
   if (decision.action !== 'merge') return { ok: true, merged: false, pr: number, action: decision.action, reason: decision.reason };
+  if (needsAssetCheck(pr.files)) {
+    if (!check) throw new PmError(`PR #${number} chỉ có hình: cần npm run check trên main mới trước khi merge`);
+    const t = await check(number);
+    const stale = (why) => ({ ok: true, merged: false, pr: number, action: 'merge', reason: `${why} trong lúc npm run check, nhịp sau thử lại` });
+    ({ pr, mainSha, decision } = await loadOne(client, number, now));
+    if (t.base !== mainSha) return stale('main đổi');
+    if (t.heads[0].head !== pr.headSha) return stale('head đổi');
+    if (decision.action !== 'merge') return { ok: true, merged: false, pr: number, action: decision.action, reason: decision.reason };
+    if (!t.result.check?.ok) {
+      const why = t.result.conflict ? ['Không gộp được với `main` (conflict).'] : ['```text', ...failedTests(t.result.check?.tail), '```'];
+      await client.post(`${R}/issues/${number}/comments`, [`**Kiểm nhanh trước merge: LỖI**: \`npm run check\` đỏ khi gộp với \`main\` \`${String(mainSha).slice(0, 7)}\`. @${pr.author} gộp \`main\` mới nhất, chạy \`npm run check\`, sửa rồi push.`, ...why, '', assetCheckMarker(pr.headSha, mainSha), '— PM (Claude)'].join('\n'));
+      return { ok: true, merged: false, pr: number, action: 'wait', reason: 'npm run check đỏ trên main hiện tại' };
+    }
+  }
   return mergePr({ client, pr, decision });
 }
 

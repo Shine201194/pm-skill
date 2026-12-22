@@ -196,6 +196,27 @@ describe('runTest: bản clone riêng, user riêng, mạng riêng (PO chốt 03/
     await expect(both(s)).rejects.toThrow(/cây/);
     expect(s.calls.some((c) => c.cmd === 'npx')).toBe(false);
   });
+  it('đang có lượt test khác sống trên máy → từ chối, không đụng tới tiến trình của nó; khóa của tiến trình đã chết thì bỏ qua', async () => {
+    const lockFile = join(mkdtempSync(join(tmpdir(), 'pm-gate-lock-')), 'l');
+    const again = (s) => runCombined({ client: s.client, numbers: [7], repoDir: '/repo', run: s.run, log: () => {}, env: { HOME: REAL_HOME }, cacheRoot: s.cacheRoot, lockFile });
+    writeFileSync(lockFile, '1'); // pid 1 luôn sống
+    const a = setup();
+    await expect(again(a)).rejects.toThrow(/lượt test khác/);
+    expect(a.calls).toEqual([]);
+    expect(readFileSync(lockFile, 'utf8')).toBe('1');
+    writeFileSync(lockFile, '999999999');
+    expect(await again(setup())).toMatchObject({ base: MAIN });
+    expect(existsSync(lockFile)).toBe(false);
+    await expect(again(setup({ noSandbox: true }))).rejects.toThrow();
+    expect(existsSync(lockFile)).toBe(false); // lỗi giữa chừng cũng trả khóa
+  });
+  it('checkOnly: chỉ npm run check trên bản gộp, không Playwright, không đăng gì', async () => {
+    const s = setup();
+    const r = await runCombined({ client: s.client, numbers: [7], checkOnly: true, repoDir: '/repo', run: s.run, log: () => {}, env: { HOME: REAL_HOME }, cacheRoot: s.cacheRoot });
+    expect(r).toMatchObject({ base: MAIN, result: { check: { ok: true }, e2e: null } });
+    expect(s.calls.some((c) => c.cmd === 'npx')).toBe(false);
+    expect(s.posts).toEqual([]);
+  });
   it('test gộp: PR xung đột trong nhóm → nêu đúng PR, không chạy check/Playwright', async () => {
     const s = setup({ fail: /^git -c user.name=pm-gate/, failTail: 'CONFLICT (content): Merge conflict in a.ts' });
     expect((await both(s)).result).toEqual({ conflict: true, conflictPr: 7, check: null, e2e: null });

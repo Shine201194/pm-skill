@@ -3,7 +3,7 @@
 // Đỏ hoặc xung đột → không merge PR nào; mỗi head nhận dấu pm-batch-failed để lượt sau test riêng, tìm ra PR gây lỗi.
 import { decideGate } from './gate.mjs';
 import { batchFailedMarker, collectGateInput, mergePr } from './gate-run.mjs';
-import { runCombined, sanitizeUntrusted } from './gate-test.mjs';
+import { failedTests, runCombined, sanitizeUntrusted } from './gate-test.mjs';
 import { PmError, REPO } from './gh.mjs';
 
 const R = `repos/${REPO}`;
@@ -87,7 +87,7 @@ function failText({ numbers, tested }) {
   const { result: x, base } = tested;
   const lines = [`**Test gộp ${list(numbers)}: LỖI** trên \`main\` \`${short(base)}\`. Không merge PR nào; cổng sẽ test riêng từng PR để tìm PR gây lỗi. Tác giả chưa cần làm gì.`];
   if (x.conflict) lines.push(`- #${x.conflictPr} xung đột với các PR đứng trước trong nhóm.`);
-  else if (!x.check.ok) lines.push('- `npm run check`: ❌');
+  else if (!x.check.ok) lines.push('- `npm run check`: ❌', '```text', ...failedTests(x.check.tail), '```');
   else lines.push(`- Playwright: ${Number(x.e2e.passed) || 0} pass, ${Number(x.e2e.failed) || 0} fail`, '```text', ...x.e2e.failures.slice(0, 4).map((f) => sanitizeUntrusted(f)), '```');
   return lines.join('\n');
 }
@@ -96,7 +96,12 @@ function failText({ numbers, tested }) {
 export async function runBatch({ client, numbers, repoDir, budgetMs, now = new Date(), sleep, test = (ns) => runCombined({ client, numbers: ns, repoDir, ...(budgetMs ? { budgetMs } : {}) }) }) {
   const before = await recheck(client, numbers, now);
   if (before.problem) return { ok: true, result: 'NOT_READY', merged: [], reason: before.problem };
-  const mark = async (heads, text) => { for (const h of heads) await client.post(`${R}/issues/${h.pr}/comments`, `${text}\n\n${batchFailedMarker(h.head)}\n— PM (Claude)`); };
+  // Từng PR độc lập: đăng hỏng một PR không được làm PR khác mất dấu (review pm-skill #47).
+  const mark = async (heads, text) => {
+    const errors = [];
+    for (const h of heads) await client.post(`${R}/issues/${h.pr}/comments`, `${text}\n\n${batchFailedMarker(h.head)}\n— PM (Claude)`).catch((e) => errors.push(e));
+    if (errors.length) throw errors[0];
+  };
   let tested;
   try { tested = await test(numbers); } catch (e) {
     // Hết giờ hay sandbox hỏng: không đánh dấu thì nhịp nào cũng chọn lại đúng nhóm này và chặn mọi PR khác (review pm-skill #47).

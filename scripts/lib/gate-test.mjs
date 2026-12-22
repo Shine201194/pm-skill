@@ -40,6 +40,13 @@ export function sanitizeUntrusted(text, max = 200) {
     .slice(0, max);
 }
 
+/** Tên test đỏ (dòng FAIL) trong đuôi log của `npm run check`; không có thì 5 dòng cuối. Đã làm sạch, để trong khối ```text. */
+export function failedTests(tail, max = 4) {
+  const lines = String(tail ?? '').replace(/\u001b\[[0-9;]*m/g, '').split('\n').map((l) => l.trim()).filter(Boolean);
+  const fails = [...new Set(lines.filter((l) => /^FAIL\b/.test(l)))];
+  return (fails.length ? fails.slice(0, max) : lines.slice(-5)).map((l) => sanitizeUntrusted(l));
+}
+
 /** Bình luận gọn (≤ 15 dòng). Dấu cuối là thứ `decideGate` đọc; chữ ký đi sau dấu. */
 export function formatTestComment({ head, main, conflict = false, check, e2e, seconds }) {
   const lines = [];
@@ -224,7 +231,25 @@ export async function runTest({ client, number, ...opts }) {
  * Gộp lần lượt `numbers` lên origin/main trong sandbox rồi chạy check + Playwright MỘT lần. Không đăng gì.
  * → {base, heads: [{pr, head}], trees: [cây sau từng PR] (chỉ khi ≥ 2 PR), result: {conflict?, conflictPr?, check, e2e}, seconds}
  */
-export async function runCombined({ client, numbers, repoDir, cacheRoot = join(tmpdir(), 'pm-gate-deps'), run = sh, budgetMs = 1_800_000, log = (m) => process.stderr.write(`pm-gate: ${m}\n`), env: parentEnv = process.env }) {
+export async function runCombined({ run = sh, lockFile = run === sh ? join(tmpdir(), 'pm-gate.lock') : null, ...opts }) {
+  // Lượt test bắt đầu bằng việc giết mọi tiến trình pmtest, nên hai lượt cùng máy sẽ phá nhau.
+  const release = lockFile ? takeLock(lockFile) : () => {};
+  try { return await combined({ run, ...opts }); } finally { release(); }
+}
+
+function takeLock(file) {
+  for (let i = 0; i < 2; i++) {
+    try { writeFileSync(file, String(process.pid), { flag: 'wx' }); return () => rmSync(file, { force: true }); } catch (e) { if (e.code !== 'EEXIST') throw e; }
+    const pid = Number(readFileSync(file, 'utf8'));
+    let alive = false;
+    try { process.kill(pid, 0); alive = true; } catch (e) { alive = e.code === 'EPERM'; }
+    if (alive) throw new PmError(`Đang có lượt test khác trên máy này (pid ${pid}): chờ xong rồi chạy lại`);
+    rmSync(file, { force: true });
+  }
+  throw new PmError('Không giữ được khóa test của máy này');
+}
+
+async function combined({ client, numbers, checkOnly = false, repoDir, cacheRoot = join(tmpdir(), 'pm-gate-deps'), run, budgetMs = 1_800_000, log = (m) => process.stderr.write(`pm-gate: ${m}\n`), env: parentEnv = process.env }) {
   const label = numbers.map((n) => `#${n}`).join('+');
   const ref = (n) => `refs/pm-gate/pr-${n}`;
   const started = Date.now();
@@ -322,6 +347,7 @@ export async function runCombined({ client, numbers, repoDir, cacheRoot = join(t
       log(`${label}: npm run check`);
       const check = await inSandbox('npm', ['run', 'check'], { timeoutMs: Math.min(240_000, left()) });
       if (check.code !== 0) result = { check: { ok: false, tail: check.tail }, e2e: null };
+      else if (checkOnly) result = { check: { ok: true }, e2e: null };
       else {
         log(`${label}: playwright`);
         const pw = await inSandbox('npx', ['playwright', 'test', '--workers', String(Math.min(8, Math.max(3, availableParallelism()))), '--reporter=json', '--trace', 'off'], { env: { PLAYWRIGHT_JSON_OUTPUT_NAME: out }, timeoutMs: left() });
