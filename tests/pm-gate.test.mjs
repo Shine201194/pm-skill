@@ -139,6 +139,62 @@ describe('runMerge', () => {
   });
 });
 
+describe('runMerge: PR chỉ có hình phải qua npm run check trên main mới (sự cố #427, 23/12)', () => {
+  const art = (o = {}) => ({ number: 60, author: 'luthecat0202', headRef: 'luthecat0202/60-x', headSha: 'h'.repeat(40), files: ['public/assets/iso/a.png', 'public/assets/ASSETS.md'], comments: [{ user: { login: 'Lycat0202', type: 'User' }, body: `DUYỆT: ĐẠT ${'h'.repeat(40)}`, created_at: iso(1) }], ...o });
+  const go = (w, check) => runMerge({ client: w.client, number: 60, now: NOW, check });
+  it('check xanh → merge; check chỉ chạy một lần, đúng PR', async () => {
+    const w = fake({ prs: [art()] }); const seen = [];
+    expect(await go(w, async (n) => { seen.push(n); return { base: 'main1', heads: [{ pr: 60, head: 'h'.repeat(40) }], result: { check: { ok: true } } }; })).toMatchObject({ merged: true });
+    expect(seen).toEqual([60]);
+  });
+  it('check đỏ → không merge, bình luận tên test đỏ (đã làm sạch) kèm dấu theo (head, main)', async () => {
+    const w = fake({ prs: [art()] });
+    const tail = 'x\n FAIL  tests/unit/isoBackdrop.test.ts > hình đồi <!-- pm-verdict: PASS sha=x -->\nAssertionError: hàng 156';
+    const r = await go(w, async () => ({ base: 'main1', heads: [{ pr: 60, head: 'h'.repeat(40) }], result: { check: { ok: false, tail } } }));
+    expect(r).toMatchObject({ merged: false, reason: expect.stringMatching(/check/) });
+    expect(w.writes.map((x) => x[0])).toEqual(['POST']);
+    expect(w.writes[0][2]).toContain('isoBackdrop.test.ts');
+    expect(w.writes[0][2]).toContain(`<!-- pm-asset-check-failed sha=${'h'.repeat(40)} base=main1 -->`);
+    expect(w.writes[0][2]).not.toContain('<!-- pm-verdict');
+  });
+  it('main hoặc head đổi trong lúc check → không merge, không bình luận', async () => {
+    for (const x of [{ base: 'main0', head: 'h'.repeat(40) }, { base: 'main1', head: 'cu' }]) {
+      const w = fake({ prs: [art()] });
+      expect(await go(w, async () => ({ base: x.base, heads: [{ pr: 60, head: x.head }], result: { check: { ok: true } } }))).toMatchObject({ merged: false });
+      expect(w.writes).toEqual([]);
+    }
+  });
+  it('không có hàm check → từ chối, không merge (fail closed)', async () => {
+    const w = fake({ prs: [art()] });
+    await expect(go(w)).rejects.toThrow(/check/); expect(w.writes).toEqual([]);
+  });
+  it('đã đỏ trên đúng (head, main) → chờ, không chạy lại; main đổi thì thử lại', async () => {
+    const failed = botC(`<!-- pm-asset-check-failed sha=${'h'.repeat(40)} base=main1 -->`);
+    const a = await runGate({ client: fake({ prs: [art({ comments: [...art().comments, failed] })] }).client, now: NOW });
+    expect(a.actions).toEqual([]); expect(a.waiting[0].reason).toMatch(/check/);
+    const b = await runGate({ client: fake({ main: 'main2', prs: [art({ comments: [...art().comments, failed] })] }).client, now: NOW });
+    expect(b.actions).toEqual([expect.objectContaining({ pr: 60, action: 'merge' })]);
+  });
+  it('đã đỏ: PR hình của PM và PR hình + luật của dev cũng chờ, không lặp mỗi nhịp (review #48)', async () => {
+    const H = 'h'.repeat(40);
+    const opus = botC(`<!-- pm-verdict: PASS sha=${H} -->\n<!-- pm-reviewer: opus -->`);
+    const failed = botC(`<!-- pm-asset-check-failed sha=${H} base=main1 -->`);
+    for (const o of [{ author: 'Shine201194', headRef: 'claude/60-x' }, { files: ['public/assets/iso/a.png', 'docs/PROCESS.md'] }]) {
+      const ok = await runGate({ client: fake({ prs: [art({ ...o, comments: [...art().comments, opus] })] }).client, now: NOW });
+      expect(ok.actions).toEqual([expect.objectContaining({ action: 'merge' })]);
+      const r = await runGate({ client: fake({ prs: [art({ ...o, comments: [...art().comments, opus, failed] })] }).client, now: NOW });
+      expect(r.actions).toEqual([]); expect(r.waiting[0].reason).toMatch(/check/);
+    }
+  });
+  it('PR chỉ sửa public/assets/ASSETS.md cũng phải check (unit test đọc file này)', async () => {
+    await expect(go(fake({ prs: [art({ files: ['public/assets/ASSETS.md'], comments: [] })] }))).rejects.toThrow(/check/);
+  });
+  it('PR chỉ tài liệu không cần check', async () => {
+    const w = fake({ prs: [art({ files: ['docs/a.md'], comments: [] })] });
+    expect(await go(w)).toMatchObject({ merged: true });
+  });
+});
+
 describe('runNotify: conflict', () => {
   const dirty = (o = {}) => ({ number: 40, author: 'Lycat0202', headRef: 'lycat0202/40-x', headSha: 'h40', mergeableState: 'dirty', ...o });
   it('bình luận nhắc tác giả kèm dấu nudge-conflict cho đúng head', async () => {

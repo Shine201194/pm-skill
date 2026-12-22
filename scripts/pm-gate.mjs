@@ -10,7 +10,7 @@ import { cliMain, isMain } from './lib/cli.mjs';
 import { GAME_DIR } from './lib/paths.mjs';
 import { createClient, PmError } from './lib/gh.mjs';
 import { runGate, runMerge, runNotify } from './lib/gate-run.mjs';
-import { runTest } from './lib/gate-test.mjs';
+import { runCombined, runTest } from './lib/gate-test.mjs';
 import { batchNumbers, runBatch } from './lib/gate-batch.mjs';
 
 
@@ -26,7 +26,7 @@ if (isMain(import.meta.url)) {
     const client = createClient();
     if (process.argv.includes('--test')) return runTest({ client, number: numArg('--test'), repoDir: GAME_DIR });
     if (process.argv.includes('--batch')) return runBatch({ client, numbers: batchNumbers(process.argv[process.argv.indexOf('--batch') + 1]), repoDir: GAME_DIR });
-    if (process.argv.includes('--merge')) return runMerge({ client, number: numArg('--merge') });
+    if (process.argv.includes('--merge')) return runMerge({ client, number: numArg('--merge'), check: (n) => runCombined({ client, numbers: [n], checkOnly: true, repoDir: GAME_DIR }) });
     if (process.argv.includes('--notify')) return runNotify({ client, number: numArg('--notify') });
     return runGate({ client });
   });

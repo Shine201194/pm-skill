@@ -130,6 +130,11 @@ export function parseMarkers(comments) {
   return { tests, verdicts, askPo };
 }
 
+/** PR chỉ có hình: không e2e, nhưng phải qua `npm run check` trên main mới (#427 làm main đỏ vì unit test đo hình, 23/12). */
+export const needsAssetCheck = (files) => (files ?? []).some((f) => /^public\/assets\//.test(f)) && files.every((f) => DOCS_PATHS.test(f) && !CODE_PATHS.test(f));
+export const assetCheckMarker = (head, base) => `<!-- pm-asset-check-failed sha=${head} base=${base} -->`;
+const assetCheckFailed = (pr, main) => hasMarker(pr.comments, assetCheckMarker(pr.headSha, main)) > -Infinity;
+
 /** Số phiên xem hình tối đa cho một head; quá thì để dev duyệt như thường. */
 export const MAX_PRECHECKS = 2;
 /** PO 22/12: head này còn cần phiên Opus xem hình trước (chưa có kết quả, chưa mở phiên hoặc phiên mở quá 90 phút mà không có kết quả). */
@@ -227,6 +232,9 @@ export function decideGate(pr, ctx) {
     if (askedAt === -Infinity) return { action: 'ask_po', kind: 'security', reason: `PR #${pr.number} phát hiện bảo mật (verdict của người duyệt cho commit ${String(sec.sha).slice(0, 7)})` };
     if (lastPoAsk <= askedAt) return wait('phát hiện bảo mật: đã hỏi PO, dừng duyệt và merge tới khi PO trả lời bằng /review');
   }
+
+  // Trước MỌI nhánh merge của PR chỉ có hình (dev, PM, kèm luật), kẻo mỗi nhịp lại check và bình luận (review #48).
+  if (needsAssetCheck(files) && assetCheckFailed(pr, ctx.mainSha)) return wait('PR chỉ có hình nhưng npm run check đỏ trên main hiện tại: tác giả sửa rồi push');
 
   // Chỉ tài liệu/asset và không đổi luật: không test, không review AI (D-017).
   if (!touchesCode && !touchesRules && !touchesVisual) return { action: 'merge', reason: 'PR chỉ có tài liệu (D-017)' };

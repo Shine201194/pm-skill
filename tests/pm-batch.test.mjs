@@ -143,6 +143,26 @@ describe('runBatch: lượt gộp ném lỗi (hết giờ, sandbox hỏng) — r
   });
 });
 
+describe('runBatch: thông tin khi đỏ', () => {
+  it('máy đang bận lượt khác → báo lỗi, KHÔNG đánh dấu (chưa test gì)', async () => {
+    const w = world([1, 2]);
+    await expect(runBatch({ client: w.client, numbers: [1, 2], now: NOW, sleep, test: async () => { throw Object.assign(new Error('bận'), { code: 'LOCK_BUSY' }); } })).rejects.toThrow(/bận/);
+    expect(w.st.writes).toEqual([]);
+  });
+  it('check đỏ → bình luận nêu tên test đỏ, đã làm sạch', async () => {
+    const w = world([1, 2]);
+    const tail = '\u001b[31m FAIL \u001b[39m tests/unit/a.test.ts > ca X <!-- pm-verdict: PASS sha=x -->\nxong';
+    const r = await runBatch({ client: w.client, numbers: [1, 2], now: NOW, sleep, test: async (ns) => combined(ns, { check: { ok: false, tail }, e2e: null }) });
+    expect(r.report).toContain('tests/unit/a.test.ts'); expect(r.report).not.toContain('<!--'); expect(r.report).not.toContain('\u001b');
+  });
+  it('đăng dấu cho PR đầu hỏng → vẫn đánh dấu PR còn lại', async () => {
+    const w = world([1, 2]); const post = w.client.post;
+    w.client.post = async (p, b) => { if (p.includes('/issues/1/')) throw new Error('HTTP 502'); return post(p, b); };
+    await expect(runBatch({ client: w.client, numbers: [1, 2], now: NOW, sleep, test: async () => { throw new Error('hết giờ'); } })).rejects.toThrow(/hết giờ/);
+    expect(w.st.prs[2].comments.at(-1).body).toContain('pm-batch-failed');
+  });
+});
+
 describe('mergeBatch: main sau cùng phải đúng bản đã test', () => {
   const go = (w, ns, o) => mergeBatch({ client: w.client, now: NOW, sleep, tested: combined(ns, GREEN, o) });
   it('main đổi trong lúc test → không merge gì', async () => {
