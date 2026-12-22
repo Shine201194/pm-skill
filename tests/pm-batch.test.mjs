@@ -144,6 +144,11 @@ describe('runBatch: lượt gộp ném lỗi (hết giờ, sandbox hỏng) — r
 });
 
 describe('runBatch: thông tin khi đỏ', () => {
+  it('máy đang bận lượt khác → báo lỗi, KHÔNG đánh dấu (chưa test gì)', async () => {
+    const w = world([1, 2]);
+    await expect(runBatch({ client: w.client, numbers: [1, 2], now: NOW, sleep, test: async () => { throw Object.assign(new Error('bận'), { code: 'LOCK_BUSY' }); } })).rejects.toThrow(/bận/);
+    expect(w.st.writes).toEqual([]);
+  });
   it('check đỏ → bình luận nêu tên test đỏ, đã làm sạch', async () => {
     const w = world([1, 2]);
     const tail = '\u001b[31m FAIL \u001b[39m tests/unit/a.test.ts > ca X <!-- pm-verdict: PASS sha=x -->\nxong';

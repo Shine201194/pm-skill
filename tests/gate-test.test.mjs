@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { runCombined, formatTestComment, parsePlaywrightJson, blockingDeps } from '../scripts/lib/gate-test.mjs';
+import { runCombined, takeLock, formatTestComment, parsePlaywrightJson, blockingDeps } from '../scripts/lib/gate-test.mjs';
 
 const spec = (title, file, ok, project = 'desktop') => ({ title, file, ok, tests: [{ projectName: project, results: [] }] });
 const report = (stats, specs) => ({ stats, suites: [{ title: 'a.spec.ts', specs, suites: [{ title: 'nhóm', specs: [spec('lồng', 'b.spec.ts', false, 'phone-portrait')] }] }] });
@@ -61,7 +61,7 @@ describe('sanitizeUntrusted: ký tự xuống dòng Unicode (Opus review #79)', 
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { asUserCmd, ensureSandboxUser, purgeSandboxUser, runTest, safeEnv, sandboxCmd, SANDBOX_USER, sh, unwrapCmd } from '../scripts/lib/gate-test.mjs';
 
 describe('safeEnv: lệnh chạy code của PR không được thấy token (Opus review #79, mục 2)', () => {
@@ -196,20 +196,34 @@ describe('runTest: bản clone riêng, user riêng, mạng riêng (PO chốt 03/
     await expect(both(s)).rejects.toThrow(/cây/);
     expect(s.calls.some((c) => c.cmd === 'npx')).toBe(false);
   });
-  it('đang có lượt test khác sống trên máy → từ chối, không đụng tới tiến trình của nó; khóa của tiến trình đã chết thì bỏ qua', async () => {
+  it('khóa máy: đang bị giữ → từ chối, không đụng gì; xong hoặc lỗi giữa chừng đều trả khóa; file khóa cũ của tiến trình đã chết không chặn', async () => {
     const lockFile = join(mkdtempSync(join(tmpdir(), 'pm-gate-lock-')), 'l');
     const again = (s) => runCombined({ client: s.client, numbers: [7], repoDir: '/repo', run: s.run, log: () => {}, env: { HOME: REAL_HOME }, cacheRoot: s.cacheRoot, lockFile });
-    writeFileSync(lockFile, '1'); // pid 1 luôn sống
-    const a = setup();
-    await expect(again(a)).rejects.toThrow(/lượt test khác/);
-    expect(a.calls).toEqual([]);
-    expect(readFileSync(lockFile, 'utf8')).toBe('1');
     writeFileSync(lockFile, '999999999');
+    const release = await takeLock(lockFile);
+    const a = setup();
+    await expect(again(a)).rejects.toMatchObject({ code: 'LOCK_BUSY' });
+    expect(a.calls).toEqual([]);
+    await release();
     expect(await again(setup())).toMatchObject({ base: MAIN });
-    expect(existsSync(lockFile)).toBe(false);
-    await expect(again(setup({ noSandbox: true }))).rejects.toThrow();
-    expect(existsSync(lockFile)).toBe(false); // lỗi giữa chừng cũng trả khóa
+    await expect(again(setup({ noSandbox: true }))).rejects.toThrow(/cô lập/);
+    expect(await again(setup())).toMatchObject({ base: MAIN });
   });
+  it('khóa máy: hai tiến trình tranh nhau khi có file khóa cũ → đúng một bên vào; bên giữ bị SIGKILL thì khóa tự nhả', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pm-gate-lock-')); const lockFile = join(dir, 'l');
+    const src = `import { takeLock } from ${JSON.stringify(new URL('../scripts/lib/gate-test.mjs', import.meta.url).href)}; try { await takeLock(process.argv[1]); console.log('IN'); setInterval(() => {}, 1000); } catch (e) { console.log(e.code); process.exit(0); }`;
+    const start = () => new Promise((ok) => { const c = spawn(process.execPath, ['--input-type=module', '-e', src, lockFile]); c.stdout.once('data', (d) => ok({ c, out: String(d).trim() })); });
+    for (let i = 0; i < 6; i++) {
+      writeFileSync(lockFile, '999999999');
+      const two = await Promise.all([start(), start()]);
+      expect(two.map((x) => x.out).sort(), `lượt ${i}`).toEqual(['IN', 'LOCK_BUSY']);
+      const holder = two.find((x) => x.out === 'IN').c;
+      const gone = new Promise((ok) => holder.once('close', ok));
+      holder.kill('SIGKILL'); await gone;
+      let release; for (let t = 0; t < 50 && !release; t++) { release = await takeLock(lockFile).catch(() => null); if (!release) await new Promise((r) => setTimeout(r, 20)); }
+      expect(release).toBeTruthy(); await release();
+    }
+  }, 30_000);
   it('checkOnly: chỉ npm run check trên bản gộp, không Playwright, không đăng gì', async () => {
     const s = setup();
     const r = await runCombined({ client: s.client, numbers: [7], checkOnly: true, repoDir: '/repo', run: s.run, log: () => {}, env: { HOME: REAL_HOME }, cacheRoot: s.cacheRoot });

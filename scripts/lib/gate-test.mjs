@@ -233,20 +233,24 @@ export async function runTest({ client, number, ...opts }) {
  */
 export async function runCombined({ run = sh, lockFile = run === sh ? join(tmpdir(), 'pm-gate.lock') : null, ...opts }) {
   // Lượt test bắt đầu bằng việc giết mọi tiến trình pmtest, nên hai lượt cùng máy sẽ phá nhau.
-  const release = lockFile ? takeLock(lockFile) : () => {};
-  try { return await combined({ run, ...opts }); } finally { release(); }
+  const release = lockFile ? await takeLock(lockFile) : () => {};
+  try { return await combined({ run, ...opts }); } finally { await release(); }
 }
 
-function takeLock(file) {
-  for (let i = 0; i < 2; i++) {
-    try { writeFileSync(file, String(process.pid), { flag: 'wx' }); return () => rmSync(file, { force: true }); } catch (e) { if (e.code !== 'EEXIST') throw e; }
-    const pid = Number(readFileSync(file, 'utf8'));
-    let alive = false;
-    try { process.kill(pid, 0); alive = true; } catch (e) { alive = e.code === 'EPERM'; }
-    if (alive) throw new PmError(`Đang có lượt test khác trên máy này (pid ${pid}): chờ xong rồi chạy lại`);
-    rmSync(file, { force: true });
-  }
-  throw new PmError('Không giữ được khóa test của máy này');
+/**
+ * Khóa do kernel giữ (flock) qua một tiến trình con sống nhờ stdin của ta: ta chết kiểu gì thì khóa cũng tự nhả, không có
+ * khóa cũ phải dọn (dọn khóa cũ bằng tay từng để hai lượt cùng vào, review #48). Bận → PmError code LOCK_BUSY.
+ */
+export function takeLock(file) {
+  return new Promise((resolve, reject) => {
+    const child = spawn('flock', ['--nonblock', '--conflict-exit-code', '75', file, 'sh', '-c', 'echo ok; exec cat >/dev/null'], { stdio: ['pipe', 'pipe', 'ignore'] });
+    const closed = new Promise((r) => { child.once('close', r); });
+    child.once('error', (e) => reject(new PmError(`Không giữ được khóa test của máy này (flock): ${e.message}`)));
+    child.once('exit', (code) => reject(code === 75
+      ? Object.assign(new PmError('Đang có lượt test khác trên máy này: chờ xong rồi chạy lại'), { code: 'LOCK_BUSY' })
+      : new PmError(`Không giữ được khóa test của máy này (flock mã ${code})`)));
+    child.stdout.once('data', () => resolve(async () => { child.stdin.end(); await closed; }));
+  });
 }
 
 async function combined({ client, numbers, checkOnly = false, repoDir, cacheRoot = join(tmpdir(), 'pm-gate-deps'), run, budgetMs = 1_800_000, log = (m) => process.stderr.write(`pm-gate: ${m}\n`), env: parentEnv = process.env }) {

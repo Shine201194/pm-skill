@@ -104,6 +104,7 @@ export async function runBatch({ client, numbers, repoDir, budgetMs, now = new D
   };
   let tested;
   try { tested = await test(numbers); } catch (e) {
+    if (e?.code === 'LOCK_BUSY') throw e; // chưa test gì: không đánh dấu
     // Hết giờ hay sandbox hỏng: không đánh dấu thì nhịp nào cũng chọn lại đúng nhóm này và chặn mọi PR khác (review pm-skill #47).
     await mark(before.items.map(({ pr }) => ({ pr: pr.number, head: pr.headSha })), `**Test gộp ${list(numbers)}: không chạy xong** (hết giờ hoặc lỗi máy test). Không merge PR nào; cổng sẽ test riêng từng PR. Tác giả chưa cần làm gì.`).catch(() => {});
     throw e;

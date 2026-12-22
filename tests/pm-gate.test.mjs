@@ -175,6 +175,20 @@ describe('runMerge: PR chỉ có hình phải qua npm run check trên main mới
     const b = await runGate({ client: fake({ main: 'main2', prs: [art({ comments: [...art().comments, failed] })] }).client, now: NOW });
     expect(b.actions).toEqual([expect.objectContaining({ pr: 60, action: 'merge' })]);
   });
+  it('đã đỏ: PR hình của PM và PR hình + luật của dev cũng chờ, không lặp mỗi nhịp (review #48)', async () => {
+    const H = 'h'.repeat(40);
+    const opus = botC(`<!-- pm-verdict: PASS sha=${H} -->\n<!-- pm-reviewer: opus -->`);
+    const failed = botC(`<!-- pm-asset-check-failed sha=${H} base=main1 -->`);
+    for (const o of [{ author: 'Shine201194', headRef: 'claude/60-x' }, { files: ['public/assets/iso/a.png', 'docs/PROCESS.md'] }]) {
+      const ok = await runGate({ client: fake({ prs: [art({ ...o, comments: [...art().comments, opus] })] }).client, now: NOW });
+      expect(ok.actions).toEqual([expect.objectContaining({ action: 'merge' })]);
+      const r = await runGate({ client: fake({ prs: [art({ ...o, comments: [...art().comments, opus, failed] })] }).client, now: NOW });
+      expect(r.actions).toEqual([]); expect(r.waiting[0].reason).toMatch(/check/);
+    }
+  });
+  it('PR chỉ sửa public/assets/ASSETS.md cũng phải check (unit test đọc file này)', async () => {
+    await expect(go(fake({ prs: [art({ files: ['public/assets/ASSETS.md'], comments: [] })] }))).rejects.toThrow(/check/);
+  });
   it('PR chỉ tài liệu không cần check', async () => {
     const w = fake({ prs: [art({ files: ['docs/a.md'], comments: [] })] });
     expect(await go(w)).toMatchObject({ merged: true });
