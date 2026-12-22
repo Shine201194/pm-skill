@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { decideGate } from '../scripts/lib/gate.mjs';
 import { runTick } from '../scripts/lib/tick.mjs';
 
 // 03/12/2026 05:15 giờ VN = 02/12 22:15Z (phút 15 → nhịp có nhắc hạn); 05:45 VN = nhịp :45 (không nhắc hạn).
@@ -315,6 +316,28 @@ describe('runTick: nhắc hạn mỗi giờ, tổng kết một lần mỗi ngà
     const w = world({ deadlines: { ok: true, ops: [], po_lines: ['Cần anh: #42 UI quà quá hạn 1 giờ 5 phút (người làm: Lucat)'] } });
     const out = await runTick({ now: AT_15, deps: w.deps });
     expect(out.po_lines).toContain('Cần anh: #42 UI quà quá hạn 1 giờ 5 phút (người làm: Lucat)');
+  });
+  it('PR cổng không tự xử lý ("PM xem tay" / "PM kiểm tay" / PM xử lý) → nhắn PM chat mỗi nhịp :15; PR chờ thường thì không nhắn (#374 nằm im 10 giờ)', async () => {
+    // Lý do lấy từ decideGate thật: đổi câu chữ trong gate.mjs mà quên tick.mjs thì test này đỏ.
+    const base = { author: 'Lycat0202', headRef: 'lycat0202/1-x', headSha: 'h1', draft: false, mergeableState: 'clean', files: ['src/game/x.ts'], comments: [], reviews: [], labels: [] };
+    const trusted = { user: { login: 'Shine201194' }, author_association: 'OWNER', created_at: '2026-12-21T00:00:00Z', body: '<!-- nudge-protected sha=h1 -->' };
+    const waiting = [
+      { ...base, number: 374, filesIncomplete: true },
+      { ...base, number: 375, files: ['package-lock.json'] },
+      { ...base, number: 376, files: ['.github/workflows/ci.yml'], comments: [trusted] },
+      { ...base, number: 377, draft: true },
+    ].map((p) => {
+      const d = decideGate(p, { mainSha: 'm1', now: AT_15 });
+      expect(d.action).toBe('wait');
+      return { pr: p.number, reason: d.reason };
+    });
+    waiting.push({ pr: 378, reason: 'test đỏ trên (head, main) hiện tại: tác giả sửa rồi push (hoặc PM chạy lại --test)' });
+    const g = { ...emptyGate(), waiting };
+    const a = await runTick({ now: AT_15, deps: world({ gates: [g] }).deps });
+    const b = await runTick({ now: AT_45, deps: world({ gates: [g] }).deps });
+    expect(a.pm_chat_lines).toEqual(waiting.slice(0, 3).map((w) => `PR #${w.pr} cần PM chat xử lý tay, cổng tự động không chạy: ${w.reason}`));
+    expect(a.po_lines.join()).not.toMatch(/#37[4-8]/);
+    expect(b.pm_chat_lines).toEqual([]);
   });
   it('PR của PM conflict mà phiên gỡ chưa xong sau 2 giờ → nhắn PM chat (pm_chat_lines), không báo PO; đang gỡ thì không nhắn', async () => {
     const g = { ...emptyGate(), waiting: [{ pr: 90, reason: 'conflict với main: PR của PM, phiên gỡ chưa xong sau 2 giờ' }, { pr: 92, reason: 'conflict với main: PR của PM, đã mở phiên gỡ' }, { pr: 91, reason: 'draft' }] };

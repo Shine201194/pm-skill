@@ -12,6 +12,8 @@ export const MAX_WAKES = 2;
 export const TICK_TEST_BUDGET_MS = 2_700_000;
 export const MAX_TEST_MS = 1_800_000; // 17/12: bộ e2e ~18–20 phút trong sandbox (431 test), 20 phút làm PR #303 hết giờ
 export const MIN_TEST_MS = 1_500_000;
+/** Lý do `wait` của cổng (gate.mjs) mà không script nào xử lý tiếp: PM chat phải làm tay. */
+const NEEDS_PM_CHAT = /PM (xem|kiểm) tay|PM xử lý trong phiên PM/;
 const MODEL_NAME = { opus: 'Opus', sonnet: 'Sonnet' };
 const errText = (e) => String(e?.message ?? e);
 
@@ -134,6 +136,8 @@ export async function runTick({ now = new Date(), deps }) {
     // PR của PM conflict mà phiên gỡ (Sonnet) không xong sau 2 giờ → PM trực nhắn PM chat (send_message) mỗi giờ, không cần PO.
     for (const w of gate.waiting ?? []) {
       if (String(w.reason).startsWith('conflict với main: PR của PM, phiên gỡ chưa xong')) pmChatLines.push(`PR #${w.pr} của PM vẫn conflict với main sau 2 giờ (phiên gỡ Sonnet không xong): gỡ conflict theo docs/PM.md mục Sự cố và thay phiên`);
+      // #374 (21/12) nằm im 10 giờ: PR cổng không tự xử lý thì phải có người nhận, nhắn PM chat mỗi giờ tới khi xong.
+      else if (NEEDS_PM_CHAT.test(String(w.reason))) pmChatLines.push(`PR #${w.pr} cần PM chat xử lý tay, cổng tự động không chạy: ${w.reason}`);
     }
   }
 
