@@ -197,6 +197,17 @@ describe('runTick: test và merge', () => {
 });
 
 describe('runTick: mở phiên (sessions_to_open), không mở trùng', () => {
+  it('PR hình của dev chờ dev kia duyệt → mở Opus xem hình trước, một lần (cùng lúc nhắc); PR của PM hoặc nhắc lỗi thì không (PO 22/12)', async () => {
+    const n = (pr, x = {}) => act(pr, 'notify', { kind: 'dev-review', head: `h${pr}`, ...x });
+    const g = emptyGate([n(7), n(8, { author: 'Shine201194' }), n(9, { kind: 'protected' })]);
+    const out = await runTick({ now: AT_45, deps: world({ gates: [g] }).deps });
+    expect(out.sessions_to_open).toEqual([{
+      type: 'review', pr: 7, head: 'h7', model: 'claude-opus-5-6', effort: 'low', title: 'PM xem hình trước: PR #7', prompt: 'visual-precheck',
+      confirm: 'node scripts/pm-opened.mjs review --pr 7 --head h7 --reviewer opus --session <SESSION_ID>',
+    }]);
+    const bad = await runTick({ now: AT_45, deps: { ...world({ gates: [g] }).deps, notify: async () => { throw new Error('mạng'); } } });
+    expect(bad.sessions_to_open).toEqual([]); // nhắc hỏng: nhịp sau nhắc lại rồi mới mở, không mở hai lần
+  });
   it('review: model/effort/title theo gate; KHÔNG tự đăng dấu, trả lệnh confirm để đăng sau khi mở được (D-032)', async () => {
     const w = world({ gates: [emptyGate([act(7, 'review', { reviewer: 'opus', effort: 'low', head: 'h7' }), act(8, 'review', { reviewer: 'sonnet', effort: 'medium', head: 'h8' })])] });
     const out = await runTick({ now: AT_45, deps: w.deps });
