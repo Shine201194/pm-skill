@@ -3,6 +3,7 @@
 // giới hạn, chống mở trùng). Các script con (pm-scan, pm-gate, pm-deadlines, pm-daily) giữ làm thư viện.
 import { vnDayKey } from './time.mjs';
 import { RULE_REPORT_ISSUE } from './gh.mjs';
+import { MAX_BATCH } from './gate-batch.mjs';
 
 export const MAX_TESTS_PER_TICK = 4; // PO 10/12: test nhiều PR hơn mỗi nhịp; TICK_TEST_BUDGET_MS vẫn chặn tổng
 /** Số lần tối đa nhắn "làm tiếp" vào một phiên kẹt trước khi báo PO (PO 09/12). */
@@ -75,12 +76,28 @@ export async function runTick({ now = new Date(), deps }) {
   let gateOk = true;
   if (merged.length && gate.actions.some((a) => a.action === 'test')) gateOk = await regate();
 
-  const isReady = (a) => /^main đã đổi/.test(a.reason ?? '');
-  const queue = gateOk ? gate.actions.filter((a) => a.action === 'test') : [];
-  const toTest = [...queue.filter(isReady), ...queue.filter((a) => !isReady(a))].slice(0, MAX_TESTS_PER_TICK).map((a) => a.pr);
   const tested = [];
   const clock = deps.clock ?? (() => Date.now());
   const testStart = clock();
+  // Test gộp (PO 22/12): ≥ 2 PR đã đủ duyệt, chỉ thiếu test → một lượt chung, xanh thì merge cả nhóm. Đỏ thì cổng loại các head đó
+  // khỏi nhóm (dấu pm-batch-failed) và vòng test riêng bên dưới, hoặc nhịp sau, tìm ra PR gây lỗi.
+  const group = gateOk ? (gate.batch ?? []).slice(0, MAX_BATCH) : [];
+  if (group.length >= 2) {
+    const names = group.map((n) => `#${n}`).join(', ');
+    const r = await guard(`test gộp ${names}`, () => deps.batch(group, MAX_TEST_MS));
+    if (r?.result === 'PASS') tested.push(...group);
+    merged.push(...(r?.merged ?? []));
+    if (r?.alert) poLines.push(`Lỗi hệ thống: test gộp: ${r.alert}`);
+    if (r?.result === 'PASS' && r.reason) poLines.push(`Lỗi hệ thống: test gộp ${names} xanh nhưng không merge được: ${r.reason} (nhịp sau test lại)`);
+    for (const x of r?.reportErrors ?? []) poLines.push(`Lỗi hệ thống: không đăng được PR #${x.pr} lên #${RULE_REPORT_ISSUE} (${x.error}) — PM chat đăng tay`);
+    for (const c of r?.ruleChanges ?? []) poLines.push(`Luật đã đổi: PR #${c.pr} ${c.title} (Opus duyệt) — xem #${RULE_REPORT_ISSUE}`);
+    gateOk = await regate();
+    if (gateOk) await mergeReady();
+  }
+
+  const isReady = (a) => /^main đã đổi/.test(a.reason ?? '');
+  const queue = gateOk ? gate.actions.filter((a) => a.action === 'test') : [];
+  const toTest = [...queue.filter(isReady), ...queue.filter((a) => !isReady(a))].slice(0, MAX_TESTS_PER_TICK).map((a) => a.pr);
   for (const n of toTest) {
     if (actionOf(n) !== 'test') continue; // main vừa đổi: PR có thể đã conflict/chờ
     const left = TICK_TEST_BUDGET_MS - (clock() - testStart);

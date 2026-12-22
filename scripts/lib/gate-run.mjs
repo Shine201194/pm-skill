@@ -1,7 +1,7 @@
 // Phần có I/O của cổng merge (Issue #78): đọc GitHub, chạy decideGate, thực thi merge / nhắc conflict.
 // Phần chạy test (worktree, npm, Playwright) nằm ở gate-test.mjs.
 import { PmError, REPO, RULE_REPORT_ISSUE } from './gh.mjs';
-import { CODE_PATHS, decideGate, parseMarkers, pkgScriptsOnly, reviewEffort, RULE_PATHS } from './gate.mjs';
+import { CODE_PATHS, decideGate, hasMarker, parseMarkers, pkgScriptsOnly, reviewEffort, RULE_PATHS } from './gate.mjs';
 
 const R = `repos/${REPO}`;
 
@@ -69,7 +69,13 @@ async function docsOnlyBases(client, prs, mainSha) {
   return out;
 }
 
-/** In JSON: `actions` (trừ wait) cũ nhất trước, `waiting`. */
+/** Head này đã đỏ (hoặc xung đột) khi test gộp: các lượt sau test riêng để tìm ra PR gây lỗi. */
+export const batchFailedMarker = (head) => `<!-- pm-batch-failed sha=${head} -->`;
+/** PR chỉ còn thiếu đúng pm-test trên main hiện tại: đủ điều kiện vào nhóm test gộp. */
+const batchable = (p, d, ctx) => d.action === 'test' && hasMarker(p.comments, batchFailedMarker(p.headSha)) === -Infinity
+  && decideGate(p, { ...ctx, assumeTested: true }).action === 'merge';
+
+/** In JSON: `actions` (trừ wait) cũ nhất trước, `waiting`, `batch` (số PR có thể test gộp). */
 export async function runGate({ client, now = new Date() }) {
   const { mainSha, prs } = await collectGateInput(client);
   const same = await docsOnlyBases(client, prs, mainSha);
@@ -80,7 +86,8 @@ export async function runGate({ client, now = new Date() }) {
   }));
   const waiting = decided.filter((x) => x.d.action === 'wait').map(({ p, d }) => ({ pr: p.number, reason: d.reason }));
   const prechecks = decided.filter((x) => x.d.precheck).map(({ p }) => ({ pr: p.number, head: p.headSha }));
-  return { ok: true, main: mainSha, actions, waiting, prechecks };
+  const batch = decided.filter(({ p, d }) => batchable(p, d, { mainSha, now, docsOnlyBases: same })).map(({ p }) => p.number);
+  return { ok: true, main: mainSha, actions, waiting, prechecks, batch };
 }
 
 async function loadOne(client, number, now) {
@@ -125,10 +132,16 @@ async function cleanSquashMessage(client, number) {
 export async function runMerge({ client, number, now = new Date() }) {
   const { pr, decision } = await loadOne(client, number, now);
   if (decision.action !== 'merge') return { ok: true, merged: false, pr: number, action: decision.action, reason: decision.reason };
+  return mergePr({ client, pr, decision });
+}
+
+/** Squash merge một PR ĐÃ được kiểm điều kiện (runMerge hoặc gate-batch.mjs), đóng Issue, bình luận, báo đổi luật. `sha` = commit mới của main. */
+export async function mergePr({ client, pr, decision }) {
+  const number = pr.number;
   let bodyCleanError;
   if (SESSION_LINK.test(pr.body)) await client.patch(`${R}/pulls/${number}`, { body: stripSessionLinks(pr.body) }).catch((e) => { bodyCleanError = e?.message ?? String(e); });
   const commitMessage = await cleanSquashMessage(client, number);
-  await client.put(`${R}/pulls/${number}/merge`, { merge_method: 'squash', sha: pr.headSha, ...(commitMessage ? { commit_message: commitMessage } : {}) });
+  const put = await client.put(`${R}/pulls/${number}/merge`, { merge_method: 'squash', sha: pr.headSha, ...(commitMessage ? { commit_message: commitMessage } : {}) });
   // Merge bằng token không chạy tự động "Closes #N" của GitHub: tự đóng Issue liên quan.
   const closed = [];
   for (const n of linkedIssues(pr)) {
@@ -139,7 +152,7 @@ export async function runMerge({ client, number, now = new Date() }) {
   }
   // Đã merge: lỗi khi đăng bình luận/Report không được làm mất kết quả merge (Opus review pm-skill #3).
   await client.post(`${R}/issues/${number}/comments`, `Cổng merge (phiên PM trực, D-030): ${decision.reason}. Đã squash merge.${closed.length ? ` Đã đóng ${closed.map((n) => `#${n}`).join(', ')}.` : ''}\n\n— PM (Claude)`).catch(() => {});
-  const extra = bodyCleanError ? { bodyCleanError } : {};
+  const extra = { ...(put?.sha ? { sha: put.sha } : {}), ...(bodyCleanError ? { bodyCleanError } : {}) };
   if (!decision.ruleChange) return { ok: true, merged: true, pr: number, reason: decision.reason, closed, ...extra };
   // D-034: đổi luật không cần PO chốt trước, nên mọi lần đổi phải hiện ra trên Rule Change Report.
   const ruleFiles = pr.files.filter((f) => RULE_PATHS.test(f));

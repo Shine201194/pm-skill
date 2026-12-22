@@ -12,7 +12,7 @@ const emptyGate = (actions = []) => ({ ok: true, main: 'm1', actions, waiting: [
 const act = (pr, action, extra = {}) => ({ pr, title: `PR ${pr}`, author: 'luthecat0202', action, reason: 'x', ...extra });
 
 /** Dựng deps giả: ghi lại thứ tự gọi; `gates` là danh sách kết quả lần lượt của gate (lần 2 sau khi test). */
-function world({ scan = emptyScan(), gates = [emptyGate()], daily = { done: true, lines: ['📅 Tổng kết ngày 02/12/2026'] }, fail = {}, finished = [], deadlines = { ok: true, ops: [] }, relays = [], wake = [], questions = [] } = {}) {
+function world({ scan = emptyScan(), gates = [emptyGate()], daily = { done: true, lines: ['📅 Tổng kết ngày 02/12/2026'] }, fail = {}, finished = [], deadlines = { ok: true, ops: [] }, relays = [], wake = [], questions = [], batch } = {}) {
   const calls = [];
   const log = (name, ...a) => { calls.push([name, ...a]); if (fail[name]) throw new Error(fail[name]); };
   let g = 0;
@@ -24,6 +24,7 @@ function world({ scan = emptyScan(), gates = [emptyGate()], daily = { done: true
     takeover: async (n) => log('takeover', n),
     test: async (n) => log('test', n),
     merge: async (n) => { log('merge', n); return { ok: true, merged: true, pr: n }; },
+    batch: async (ns, ms) => { log('batch', ns, ms); return batch; },
     marker: async (n, marker) => log('marker', n, marker),
     deadlines: async () => { log('deadlines'); return deadlines; },
     dailyDone: async (key) => { log('dailyDone', key); return daily.done; },
@@ -69,6 +70,41 @@ describe('runTick: Hỏi PM (PO 18/12)', () => {
     const b = world({ fail: { questions: 'API 502' } });
     const r = await runTick({ now: AFTER_MIDNIGHT, deps: b.deps });
     expect(r.po_lines).toContain('Lỗi hệ thống: đọc câu hỏi "Hỏi PM:": API 502');
+  });
+});
+
+describe('runTick: test gộp (PO 22/12)', () => {
+  const g = (acts, batch) => ({ ...emptyGate(acts), batch });
+  it('≥ 2 PR đủ duyệt → một lượt gộp (tối đa 4), không test riêng từng PR nữa', async () => {
+    const w = world({ gates: [g([1, 2, 3, 4, 5].map((n) => act(n, 'test')), [1, 2, 3, 4, 5]), g([act(5, 'test')], [5])], batch: { ok: true, result: 'PASS', merged: [1, 2, 3, 4] } });
+    const r = await runTick({ now: AT_45, deps: w.deps });
+    expect(w.calls.filter((c) => c[0] === 'batch')).toEqual([['batch', [1, 2, 3, 4], 1_800_000]]);
+    expect(w.calls.filter((c) => c[0] === 'test')).toEqual([['test', 5]]);
+    expect(r.merged).toEqual([1, 2, 3, 4]);
+    expect(r.tested).toEqual([1, 2, 3, 4, 5]);
+  });
+  it('chỉ một PR đủ duyệt → test riêng như cũ', async () => {
+    const w = world({ gates: [g([act(1, 'test')], [1]), g([act(1, 'merge')], [])] });
+    await runTick({ now: AT_45, deps: w.deps });
+    expect(w.names()).not.toContain('batch');
+    expect(w.calls).toContainEqual(['test', 1]);
+  });
+  it('gộp đỏ → quay về test riêng trong cùng nhịp', async () => {
+    const w = world({ gates: [g([act(1, 'test'), act(2, 'test')], [1, 2]), g([act(1, 'test'), act(2, 'test')], [])], batch: { ok: true, result: 'FAIL', merged: [] } });
+    const r = await runTick({ now: AT_45, deps: w.deps });
+    expect(w.calls.filter((c) => c[0] === 'test').map((c) => c[1])).toEqual([1, 2]);
+    expect(r.merged).toEqual([]);
+  });
+  it('báo động khi merge dở dang, luật đổi, và lỗi hệ thống đều vào báo cáo', async () => {
+    const gates = [g([act(1, 'test'), act(2, 'test')], [1, 2]), emptyGate()];
+    const a = await runTick({ now: AT_45, deps: world({ gates, batch: { ok: true, result: 'PASS', merged: [1], alert: 'dừng giữa chừng', ruleChanges: [{ pr: 1, title: 'Luật X' }] } }).deps });
+    expect(a.po_lines).toContain('Lỗi hệ thống: test gộp: dừng giữa chừng');
+    expect(a.po_lines.some((l) => l.startsWith('Luật đã đổi: PR #1 Luật X'))).toBe(true);
+    const c = await runTick({ now: AT_45, deps: world({ gates, batch: { ok: true, result: 'PASS', merged: [], reason: 'main đổi trong lúc test', reportErrors: [{ pr: 9, error: 'HTTP 500' }] } }).deps });
+    expect(c.po_lines).toContain('Lỗi hệ thống: test gộp #1, #2 xanh nhưng không merge được: main đổi trong lúc test (nhịp sau test lại)');
+    expect(c.po_lines.some((l) => l.includes('không đăng được PR #9 lên #104'))).toBe(true);
+    const b = await runTick({ now: AT_45, deps: world({ gates, fail: { batch: 'sandbox hỏng' } }).deps });
+    expect(b.po_lines).toContain('Lỗi hệ thống: test gộp #1, #2: sandbox hỏng');
   });
 });
 

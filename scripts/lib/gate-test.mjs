@@ -208,25 +208,50 @@ const CA_VARS = ['NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'CURL_CA_BUNDLE', 'REQU
 /** Test PR #number trên (origin/main + PR). `repoDir` = bản clone đang chạy script. */
 // Ngân sách mặc định 1800 giây (17/12: bộ e2e 431 test mất 16–20 phút). pm-tick truyền ngân sách
 // theo phần còn lại của nhịp (tick.mjs: TICK_TEST_BUDGET_MS) để cả nhịp (1 giờ, phút 15) dưới 55 phút.
-export async function runTest({ client, number, repoDir, cacheRoot = join(tmpdir(), 'pm-gate-deps'), run = sh, budgetMs = 1_800_000, log = (m) => process.stderr.write(`pm-gate: ${m}\n`), env: parentEnv = process.env }) {
+export async function runTest({ client, number, ...opts }) {
+  const t = await runCombined({ client, numbers: [number], ...opts });
+  const head = t.heads[0].head;
+  // Head đổi trong lúc test: kết quả không còn đúng cho PR này, không đăng.
+  const after = await client.get(`${R}/pulls/${number}`);
+  if (after?.head?.sha !== head) return { ok: true, posted: false, stale: true, pr: number, reason: 'head đổi trong lúc test' };
+  const body = formatTestComment({ head, main: t.base, ...t.result, seconds: t.seconds });
+  await client.post(`${R}/issues/${number}/comments`, body);
+  const pass = body.includes('pm-test: PASS');
+  return { ok: true, posted: true, pr: number, result: pass ? 'PASS' : 'FAIL', head, base: t.base, seconds: Math.round(t.seconds), comment: body };
+}
+
+/**
+ * Gộp lần lượt `numbers` lên origin/main trong sandbox rồi chạy check + Playwright MỘT lần. Không đăng gì.
+ * → {base, heads: [{pr, head}], trees: [cây sau từng PR] (chỉ khi ≥ 2 PR), result: {conflict?, conflictPr?, check, e2e}, seconds}
+ */
+export async function runCombined({ client, numbers, repoDir, cacheRoot = join(tmpdir(), 'pm-gate-deps'), run = sh, budgetMs = 1_800_000, log = (m) => process.stderr.write(`pm-gate: ${m}\n`), env: parentEnv = process.env }) {
+  const label = numbers.map((n) => `#${n}`).join('+');
+  const ref = (n) => `refs/pm-gate/pr-${n}`;
   const started = Date.now();
-  const detail = await client.get(`${R}/pulls/${number}`);
-  if (detail?.state !== 'open') throw new PmError(`PR #${number} không còn mở`);
-  const head = detail.head.sha;
+  const heads = [];
+  for (const n of numbers) {
+    const detail = await client.get(`${R}/pulls/${n}`);
+    if (detail?.state !== 'open') throw new PmError(`PR #${n} không còn mở`);
+    heads.push({ pr: n, head: detail.head.sha });
+  }
   // Lệnh của script trên repoDir (tin cậy, chạy bằng root).
   const git = (args, o = {}) => run('git', args, { cwd: repoDir, env: GIT_SAFE, ...o });
   const must = async (r, what) => { if (r.code !== 0) throw new PmError(`${what} lỗi: ${r.tail.trim().split('\n').slice(-3).join(' | ')}`); return r; };
 
-  await must(await git(['fetch', '--quiet', 'origin', 'main', `+refs/pull/${number}/head:refs/pm-gate/pr-${number}`]), 'git fetch');
+  await must(await git(['fetch', '--quiet', 'origin', 'main', ...numbers.map((n) => `+refs/pull/${n}/head:${ref(n)}`)]), 'git fetch');
   const mainSha = (await must(await git(['rev-parse', 'origin/main']), 'git rev-parse')).tail.trim();
-  const fetched = (await must(await git(['rev-parse', `refs/pm-gate/pr-${number}`]), 'git rev-parse')).tail.trim();
-  if (fetched !== head) throw new PmError(`Head của PR #${number} vừa đổi (${head.slice(0, 7)} → ${fetched.slice(0, 7)}), chạy lại nhịp sau`);
+  for (const { pr, head } of heads) {
+    const fetched = (await must(await git(['rev-parse', ref(pr)]), 'git rev-parse')).tail.trim();
+    if (fetched !== head) throw new PmError(`Head của PR #${pr} vừa đổi (${head.slice(0, 7)} → ${fetched.slice(0, 7)}), chạy lại nhịp sau`);
+  }
 
   // Clone nông (--depth) có thể thiếu merge-base với PR cũ: lấy đủ lịch sử trước khi gộp, kẻo báo nhầm là conflict.
   const shallow = (await git(['rev-parse', '--is-shallow-repository'])).tail.trim() === 'true';
-  if (shallow && (await git(['merge-base', mainSha, head])).code !== 0) {
-    log(`#${number}: clone nông thiếu merge-base, git fetch --unshallow`);
+  for (const { head } of shallow ? heads : []) {
+    if ((await git(['merge-base', mainSha, head])).code === 0) continue;
+    log(`${label}: clone nông thiếu merge-base, git fetch --unshallow`);
     await must(await git(['fetch', '--quiet', '--unshallow', 'origin']), 'git fetch --unshallow');
+    break; // đã đủ lịch sử cho mọi PR
   }
 
   // Không cô lập được thì không chạy code PR (fail closed): user riêng, không ghi được repoDir và $HOME thật, mạng riêng.
@@ -238,12 +263,13 @@ export async function runTest({ client, number, repoDir, cacheRoot = join(tmpdir
 
   await purgeSandboxUser(run); // tiến trình pmtest sót từ lượt trước sẽ ghi được vào thư mục sắp chown cho pmtest
 
-  const dir = mkdtempSync(join(tmpdir(), `pm-gate-${number}-`));
+  const dir = mkdtempSync(join(tmpdir(), `pm-gate-${numbers.join('-')}-`));
   const home = join(dir, 'home');
   const tmp = join(dir, 'tmp');
   const src = join(dir, 'src');
   const out = join(dir, 'pw-report.json');
   let result;
+  const trees = [];
   try {
     for (const d of [home, tmp, src]) mkdirSync(d);
     // CA của proxy nằm trong $HOME (700) nên user riêng không đọc được: chép sang thư mục tạm.
@@ -255,32 +281,49 @@ export async function runTest({ client, number, repoDir, cacheRoot = join(tmpdir
     if (!parentEnv.PLAYWRIGHT_BROWSERS_PATH && existsSync('/opt/pw-browsers')) sandboxEnv.PLAYWRIGHT_BROWSERS_PATH = '/opt/pw-browsers';
     // Bản clone riêng: không dùng chung .git, cấu hình hay hooks với repoDir. Dựng bằng root (tin cậy) rồi giao cho pmtest.
     await must(await run('git', ['init', '-q', src], { env: GIT_SAFE }), 'git init');
-    await must(await run('git', ['-C', src, 'fetch', '--quiet', '--no-tags', repoDir, 'refs/remotes/origin/main:refs/pm/main', `refs/pm-gate/pr-${number}:refs/pm/pr`], { env: GIT_SAFE }), 'git fetch vào bản clone riêng');
+    await must(await run('git', ['-C', src, 'fetch', '--quiet', '--no-tags', repoDir, 'refs/remotes/origin/main:refs/pm/main', ...numbers.map((n) => `${ref(n)}:refs/pm/pr-${n}`)], { env: GIT_SAFE }), 'git fetch vào bản clone riêng');
     await must(await run('git', ['-C', src, 'checkout', '--quiet', '--detach', mainSha], { env: GIT_SAFE }), 'git checkout');
     // node_modules: chỉ từ lockfile của main (cây vừa checkout là main, mã PR chưa chạy gì), cài bằng root, rồi chép sang clone PR.
     const mainDeps = readDepsFiles(src);
-    const nm = await ensureDepsCache({ cacheRoot, mainFiles: mainDeps, run, timeoutMs: Math.min(240_000, Math.max(30_000, budgetMs - (Date.now() - started))), log: (m) => log(`#${number}: ${m}`) });
+    const nm = await ensureDepsCache({ cacheRoot, mainFiles: mainDeps, run, timeoutMs: Math.min(240_000, Math.max(30_000, budgetMs - (Date.now() - started))), log: (m) => log(`${label}: ${m}`) });
     await must(await run('cp', ['-a', nm, join(src, 'node_modules')]), 'cp node_modules');
     chmodSync(dir, 0o755);
     await must(await run('chown', ['-R', `${SANDBOX_USER}:${SANDBOX_USER}`, dir]), 'chown');
     const inSandbox = (cmd, args, o = {}) => { const x = sandboxCmd(cmd, args); return run(x.cmd, x.args, { cwd: src, cleanEnv: true, ...o, env: { ...sandboxEnv, ...o.env } }); };
     const left = () => Math.max(30_000, budgetMs - (Date.now() - started));
 
-    const merge = await inSandbox('git', ['-c', 'user.name=pm-gate', '-c', 'user.email=pm-gate@localhost', 'merge', '--no-edit', head]);
-    if (merge.code !== 0) {
-      // Chỉ báo "conflict" khi git nói đúng vậy; lỗi khác (sandbox, quyền, git hỏng) phải lộ ra, không biến thành dấu FAIL giả.
-      if (!/CONFLICT|Automatic merge failed/.test(merge.tail)) throw new PmError(`git merge lỗi (không phải conflict): ${merge.tail.trim().split('\n').slice(-3).join(' | ')}`);
-      result = { conflict: true, check: null, e2e: null };
+    let conflictPr = null;
+    const batch = numbers.length > 1;
+    const gitAs = (args) => inSandbox('git', ['-c', 'user.name=pm-gate', '-c', 'user.email=pm-gate@localhost', ...args]);
+    for (const { pr, head } of heads) {
+      // Gộp nhiều PR phải squash như GitHub sẽ làm: merge commit che mất conflict của PR xếp chồng (review pm-skill #47).
+      const merge = await gitAs(batch ? ['merge', '--squash', head] : ['merge', '--no-edit', head]);
+      if (merge.code !== 0) {
+        // Chỉ báo "conflict" khi git nói đúng vậy; lỗi khác (sandbox, quyền, git hỏng) phải lộ ra, không biến thành dấu FAIL giả.
+        if (!/CONFLICT|Automatic merge failed/.test(merge.tail)) throw new PmError(`git merge lỗi (không phải conflict): ${merge.tail.trim().split('\n').slice(-3).join(' | ')}`);
+        conflictPr = pr;
+        break;
+      }
+      // Mã PR chưa chạy dòng nào nên cây đọc ở đây đáng tin: gate-batch so với main sau từng lần merge thật.
+      if (batch) {
+        await must(await gitAs(['commit', '--quiet', '--no-verify', '--allow-empty', '-m', `squash #${pr}`]), 'git commit bản gộp');
+        const tree = (await must(await inSandbox('git', ['rev-parse', 'HEAD^{tree}']), 'git rev-parse cây gộp')).tail.trim();
+        if (!/^[0-9a-f]{40}$/.test(tree)) throw new PmError(`Không đọc được cây gộp sau PR #${pr}: ${sanitizeUntrusted(tree)}`);
+        trees.push(tree);
+      }
+    }
+    if (conflictPr !== null) {
+      result = { conflict: true, conflictPr, check: null, e2e: null };
     } else {
       // Cây PR (sau merge) phải có file dependency Y HỆT main: so NỘI DUNG file trên đĩa (không chỉ git diff). Mọi tiến trình
       // của sandbox đã chết (PID namespace) nên không còn gì ghi chen được trước bước check/Playwright.
       const changedDeps = blockingDeps(mainDeps, readDepsFiles(src));
       if (changedDeps.length) throw new PmError(`PR đổi dependency (${changedDeps.join(', ')}): không tự test, PM kiểm tay`);
-      log(`#${number}: npm run check`);
+      log(`${label}: npm run check`);
       const check = await inSandbox('npm', ['run', 'check'], { timeoutMs: Math.min(240_000, left()) });
       if (check.code !== 0) result = { check: { ok: false, tail: check.tail }, e2e: null };
       else {
-        log(`#${number}: playwright`);
+        log(`${label}: playwright`);
         const pw = await inSandbox('npx', ['playwright', 'test', '--workers', String(Math.min(8, Math.max(3, availableParallelism()))), '--reporter=json', '--trace', 'off'], { env: { PLAYWRIGHT_JSON_OUTPUT_NAME: out }, timeoutMs: left() });
         // File kết quả do code PR có thể ghi: chỉ đọc nếu là file thường (không theo symlink), rồi parse JSON.
         if (!existsSync(out) || !lstatSync(out).isFile()) throw new PmError(`Playwright không tạo báo cáo (mã ${pw.code}): ${pw.tail.trim().split('\n').slice(-3).join(' | ')}`);
@@ -288,17 +331,10 @@ export async function runTest({ client, number, repoDir, cacheRoot = join(tmpdir
       }
     }
   } finally {
-    await purgeSandboxUser(run).catch((e) => log(`#${number}: purge sau lượt test lỗi (lượt sau sẽ từ chối nếu còn tiến trình): ${e.message}`)); // không tiến trình nào của mã PR được sống sau lượt này
+    await purgeSandboxUser(run).catch((e) => log(`${label}: purge sau lượt test lỗi (lượt sau sẽ từ chối nếu còn tiến trình): ${e.message}`)); // không tiến trình nào của mã PR được sống sau lượt này
     rmSync(dir, { recursive: true, force: true }); // không chạy git ngoài sandbox trên thư mục này
-    await git(['update-ref', '-d', `refs/pm-gate/pr-${number}`]);
+    for (const n of numbers) await git(['update-ref', '-d', ref(n)]);
   }
 
-  // Head đổi trong lúc test: kết quả không còn đúng cho PR này, không đăng.
-  const after = await client.get(`${R}/pulls/${number}`);
-  const seconds = (Date.now() - started) / 1000;
-  if (after?.head?.sha !== head) return { ok: true, posted: false, stale: true, pr: number, reason: 'head đổi trong lúc test' };
-  const body = formatTestComment({ head, main: mainSha, ...result, seconds });
-  await client.post(`${R}/issues/${number}/comments`, body);
-  const pass = body.includes('pm-test: PASS');
-  return { ok: true, posted: true, pr: number, result: pass ? 'PASS' : 'FAIL', head, base: mainSha, seconds: Math.round(seconds), comment: body };
+  return { base: mainSha, heads, trees, result, seconds: (Date.now() - started) / 1000 };
 }
