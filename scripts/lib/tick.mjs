@@ -83,10 +83,13 @@ export async function runTick({ now = new Date(), deps }) {
   // khỏi nhóm (dấu pm-batch-failed) và vòng test riêng bên dưới, hoặc nhịp sau, tìm ra PR gây lỗi.
   const group = gateOk ? (gate.batch ?? []).slice(0, MAX_BATCH) : [];
   if (group.length >= 2) {
-    const r = await guard(`test gộp ${group.map((n) => `#${n}`).join(', ')}`, () => deps.batch(group, MAX_TEST_MS));
+    const names = group.map((n) => `#${n}`).join(', ');
+    const r = await guard(`test gộp ${names}`, () => deps.batch(group, MAX_TEST_MS));
     if (r?.result === 'PASS') tested.push(...group);
     merged.push(...(r?.merged ?? []));
     if (r?.alert) poLines.push(`Lỗi hệ thống: test gộp: ${r.alert}`);
+    if (r?.result === 'PASS' && r.reason) poLines.push(`Lỗi hệ thống: test gộp ${names} xanh nhưng không merge được: ${r.reason} (nhịp sau test lại)`);
+    for (const x of r?.reportErrors ?? []) poLines.push(`Lỗi hệ thống: không đăng được PR #${x.pr} lên #${RULE_REPORT_ISSUE} (${x.error}) — PM chat đăng tay`);
     for (const c of r?.ruleChanges ?? []) poLines.push(`Luật đã đổi: PR #${c.pr} ${c.title} (Opus duyệt) — xem #${RULE_REPORT_ISSUE}`);
     gateOk = await regate();
     if (gateOk) await mergeReady();

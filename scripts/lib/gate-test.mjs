@@ -293,8 +293,11 @@ export async function runCombined({ client, numbers, repoDir, cacheRoot = join(t
     const left = () => Math.max(30_000, budgetMs - (Date.now() - started));
 
     let conflictPr = null;
+    const batch = numbers.length > 1;
+    const gitAs = (args) => inSandbox('git', ['-c', 'user.name=pm-gate', '-c', 'user.email=pm-gate@localhost', ...args]);
     for (const { pr, head } of heads) {
-      const merge = await inSandbox('git', ['-c', 'user.name=pm-gate', '-c', 'user.email=pm-gate@localhost', 'merge', '--no-edit', head]);
+      // Gộp nhiều PR phải squash như GitHub sẽ làm: merge commit che mất conflict của PR xếp chồng (review pm-skill #47).
+      const merge = await gitAs(batch ? ['merge', '--squash', head] : ['merge', '--no-edit', head]);
       if (merge.code !== 0) {
         // Chỉ báo "conflict" khi git nói đúng vậy; lỗi khác (sandbox, quyền, git hỏng) phải lộ ra, không biến thành dấu FAIL giả.
         if (!/CONFLICT|Automatic merge failed/.test(merge.tail)) throw new PmError(`git merge lỗi (không phải conflict): ${merge.tail.trim().split('\n').slice(-3).join(' | ')}`);
@@ -302,7 +305,12 @@ export async function runCombined({ client, numbers, repoDir, cacheRoot = join(t
         break;
       }
       // Mã PR chưa chạy dòng nào nên cây đọc ở đây đáng tin: gate-batch so với main sau từng lần merge thật.
-      if (numbers.length > 1) trees.push((await must(await inSandbox('git', ['rev-parse', 'HEAD^{tree}']), 'git rev-parse cây gộp')).tail.trim());
+      if (batch) {
+        await must(await gitAs(['commit', '--quiet', '--no-verify', '--allow-empty', '-m', `squash #${pr}`]), 'git commit bản gộp');
+        const tree = (await must(await inSandbox('git', ['rev-parse', 'HEAD^{tree}']), 'git rev-parse cây gộp')).tail.trim();
+        if (!/^[0-9a-f]{40}$/.test(tree)) throw new PmError(`Không đọc được cây gộp sau PR #${pr}: ${sanitizeUntrusted(tree)}`);
+        trees.push(tree);
+      }
     }
     if (conflictPr !== null) {
       result = { conflict: true, conflictPr, check: null, e2e: null };

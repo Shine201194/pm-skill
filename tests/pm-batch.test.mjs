@@ -131,6 +131,18 @@ describe('runBatch', () => {
   });
 });
 
+describe('runBatch: lượt gộp ném lỗi (hết giờ, sandbox hỏng) — review pm-skill #47', () => {
+  it('vẫn đánh dấu từng head rồi mới báo lỗi, để nhịp sau test riêng chứ không lặp lại nhóm', async () => {
+    const w = world([1, 2]);
+    await expect(runBatch({ client: w.client, numbers: [1, 2], now: NOW, sleep, test: async () => { throw new Error('Playwright không tạo báo cáo'); } })).rejects.toThrow(/không tạo báo cáo/);
+    for (const n of [1, 2]) expect(w.st.prs[n].comments.at(-1).body).toContain(`<!-- pm-batch-failed sha=${SHA(String(n))} -->`);
+    expect(w.puts()).toEqual([]);
+    const g = await runGate({ client: w.client, now: NOW });
+    expect(g.batch).toEqual([]);
+    expect(g.actions.map((a) => [a.pr, a.action])).toEqual([[1, 'test'], [2, 'test']]);
+  });
+});
+
 describe('mergeBatch: main sau cùng phải đúng bản đã test', () => {
   const go = (w, ns, o) => mergeBatch({ client: w.client, now: NOW, sleep, tested: combined(ns, GREEN, o) });
   it('main đổi trong lúc test → không merge gì', async () => {
@@ -164,6 +176,16 @@ describe('mergeBatch: main sau cùng phải đúng bản đã test', () => {
     const w = world([1, 2], { onPut: () => { throw new Error('socket hang up'); } });
     const r = await go(w, [1, 2]);
     expect(r.merged).toEqual([]); expect(r.alert).toMatch(/#1.*socket hang up/); expect(w.puts()).toEqual([]);
+  });
+  it('lỗi không phải 405 nhưng đường dẫn có số 405 → không thử lại', async () => {
+    let puts = 0;
+    const w = world([1, 2], { onPut: (n) => { if (n === 2) { puts++; throw new Error('GitHub API lỗi: PUT repos/x/pulls/405/merge: HTTP 403'); } } });
+    expect((await go(w, [1, 2])).alert).toMatch(/403/); expect(puts).toBe(1);
+  });
+  it('đổi luật nhưng không đăng được lên #104 → trả reportErrors', async () => {
+    const w = world([1, 2]); w.st.prs[1].files = [{ filename: 'docs/PROCESS.md' }, { filename: 'src/core/a.ts' }];
+    const post = w.client.post; w.client.post = async (p, b) => { if (p.includes('/issues/104/')) throw new Error('HTTP 500'); return post(p, b); };
+    expect(await go(w, [1, 2])).toMatchObject({ merged: [1, 2], ruleChanges: [{ pr: 1 }], reportErrors: [{ pr: 1, error: 'HTTP 500' }] });
   });
   it('GitHub trả ref main cũ hoặc 405 "Base branch was modified" ngay sau merge → chờ rồi làm tiếp', async () => {
     let once = true;

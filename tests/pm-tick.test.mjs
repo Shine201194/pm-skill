@@ -100,6 +100,9 @@ describe('runTick: test gộp (PO 22/12)', () => {
     const a = await runTick({ now: AT_45, deps: world({ gates, batch: { ok: true, result: 'PASS', merged: [1], alert: 'dừng giữa chừng', ruleChanges: [{ pr: 1, title: 'Luật X' }] } }).deps });
     expect(a.po_lines).toContain('Lỗi hệ thống: test gộp: dừng giữa chừng');
     expect(a.po_lines.some((l) => l.startsWith('Luật đã đổi: PR #1 Luật X'))).toBe(true);
+    const c = await runTick({ now: AT_45, deps: world({ gates, batch: { ok: true, result: 'PASS', merged: [], reason: 'main đổi trong lúc test', reportErrors: [{ pr: 9, error: 'HTTP 500' }] } }).deps });
+    expect(c.po_lines).toContain('Lỗi hệ thống: test gộp #1, #2 xanh nhưng không merge được: main đổi trong lúc test (nhịp sau test lại)');
+    expect(c.po_lines.some((l) => l.includes('không đăng được PR #9 lên #104'))).toBe(true);
     const b = await runTick({ now: AT_45, deps: world({ gates, fail: { batch: 'sandbox hỏng' } }).deps });
     expect(b.po_lines).toContain('Lỗi hệ thống: test gộp #1, #2: sandbox hỏng');
   });

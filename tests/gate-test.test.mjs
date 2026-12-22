@@ -144,6 +144,7 @@ describe('runTest: bản clone riêng, user riêng, mạng riêng (PO chốt 03/
       if (o.fail?.test(key)) return { code: 1, tail: o.failTail ?? `lỗi giả: ${key}` };
       if (key.startsWith('git rev-parse origin/main')) return { code: 0, tail: `${MAIN}\n` };
       if (key.startsWith('git rev-parse refs/pm-gate')) return { code: 0, tail: `${o.fetchedHead ?? HEAD}\n` };
+      if (key.startsWith('git rev-parse HEAD^{tree}')) return { code: 0, tail: `${o.tree ?? 'a'.repeat(40)}\n` };
       if (key.startsWith('git rev-parse --is-shallow')) return { code: 0, tail: o.shallow ? 'true\n' : 'false\n' };
       if (cmd === 'git' && args[0] === 'diff') return { code: 0, tail: o.changed ?? 'src/a.ts\ndocs/b.md\n' };
       if (cmd === 'npx') writeFileSync(opts.env.PLAYWRIGHT_JSON_OUTPUT_NAME, JSON.stringify(o.pw ?? PW_OK));
@@ -177,10 +178,23 @@ describe('runTest: bản clone riêng, user riêng, mạng riêng (PO chốt 03/
     const r = await both(s);
     expect(r).toMatchObject({ base: MAIN, heads: [{ pr: 7, head: HEAD }, { pr: 8, head: HEAD }], result: { check: { ok: true }, e2e: { failed: 0 } } });
     expect(r.trees).toHaveLength(2);
-    expect(names(s).filter((n) => n.startsWith('sandbox:'))).toEqual(['sandbox:sh -c', 'sandbox:git user.name=pm-gate', 'sandbox:git rev-parse', 'sandbox:git user.name=pm-gate', 'sandbox:git rev-parse', 'sandbox:npm run', 'sandbox:npx playwright']);
+    expect(names(s).filter((n) => n.startsWith('sandbox:'))).toEqual(['sandbox:sh -c', 'sandbox:git user.name=pm-gate', 'sandbox:git user.name=pm-gate', 'sandbox:git rev-parse', 'sandbox:git user.name=pm-gate', 'sandbox:git user.name=pm-gate', 'sandbox:git rev-parse', 'sandbox:npm run', 'sandbox:npx playwright']);
     expect(find(s, 'git', '+refs/pull/8/head:refs/pm-gate/pr-8').args).toContain('+refs/pull/7/head:refs/pm-gate/pr-7');
     expect(s.calls.filter((c) => c.args[0] === 'update-ref').map((c) => c.args[2])).toEqual(['refs/pm-gate/pr-7', 'refs/pm-gate/pr-8']);
     expect(s.posts).toEqual([]);
+  });
+  it('test gộp: mô phỏng đúng squash của GitHub; một PR (--test) vẫn merge như cũ', async () => {
+    const s = setup();
+    await both(s);
+    const g = s.calls.filter((c) => c.wrap && c.args.includes('user.name=pm-gate')).map((c) => c.args.slice(4, 6).join(' '));
+    expect(g).toEqual(['merge --squash', 'commit --quiet', 'merge --squash', 'commit --quiet']);
+    const one = setup(); await go(one);
+    expect(find(one, 'git', 'merge').args).not.toContain('--squash');
+  });
+  it('test gộp: cây git đọc về không phải 40 ký tự hex → từ chối, không chạy mã PR', async () => {
+    const s = setup({ tree: 'warning: lạ' });
+    await expect(both(s)).rejects.toThrow(/cây/);
+    expect(s.calls.some((c) => c.cmd === 'npx')).toBe(false);
   });
   it('test gộp: PR xung đột trong nhóm → nêu đúng PR, không chạy check/Playwright', async () => {
     const s = setup({ fail: /^git -c user.name=pm-gate/, failTail: 'CONFLICT (content): Merge conflict in a.ts' });

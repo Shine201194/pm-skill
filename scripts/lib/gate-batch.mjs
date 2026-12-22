@@ -43,7 +43,8 @@ export async function mergeBatch({ client, tested, now = new Date(), sleep = (ms
   const numbers = tested.heads.map((h) => h.pr);
   const merged = [];
   const ruleChanges = [];
-  const done = (o = {}) => ({ merged, ...(ruleChanges.length ? { ruleChanges } : {}), ...o });
+  const reportErrors = [];
+  const done = (o = {}) => ({ merged, ...(ruleChanges.length ? { ruleChanges } : {}), ...(reportErrors.length ? { reportErrors } : {}), ...o });
   // Kiểm TẤT CẢ trước khi merge PR đầu: có gì đổi thì không merge PR nào.
   const first = await recheck(client, numbers, now, tested.heads);
   if (first.problem) return done({ reason: first.problem });
@@ -51,7 +52,7 @@ export async function mergeBatch({ client, tested, now = new Date(), sleep = (ms
 
   let main = tested.base;
   let previous = null;
-  const stop = (why) => done({ main, alert: `${why}. Đã merge ${list(merged) || 'chưa PR nào'}, còn ${list(numbers.filter((n) => !merged.includes(n))) || 'không PR nào'}: main đang là bản chưa được test đúng như vậy, cần chạy test trên main` });
+  const stop = (why) => done({ main, alert: `${why}. Đã merge ${list(merged) || 'chưa PR nào'}, còn ${list(numbers.filter((n) => !merged.includes(n))) || 'không PR nào'}: main có thể là bản chưa được test đúng như vậy. Xem máy khác có vừa merge các PR này không; không phải thì chạy test trên main` });
   for (const [i, n] of numbers.entries()) {
     let r;
     for (let t = 1; !r; t++) {
@@ -66,12 +67,13 @@ export async function mergeBatch({ client, tested, now = new Date(), sleep = (ms
           break;
         }
       } catch (e) {
-        if (!/405|Base branch was modified/i.test(errText(e)) || t >= TRIES) return merged.length ? stop(`merge #${n} lỗi: ${errText(e)}`) : done({ alert: `merge #${n} lỗi: ${errText(e)}. Kiểm PR này đã vào main chưa` });
+        if (!/HTTP 405|Base branch was modified/i.test(errText(e)) || t >= TRIES) return merged.length ? stop(`merge #${n} lỗi: ${errText(e)}`) : done({ alert: `merge #${n} lỗi: ${errText(e)}. Kiểm PR này đã vào main chưa` });
       }
       await sleep(WAIT_MS);
     }
     merged.push(n);
     if (r.ruleChange) ruleChanges.push({ pr: n, title: r.ruleChange.title });
+    if (r.reportError) reportErrors.push({ pr: n, error: r.reportError });
     previous = main;
     main = r.sha;
     let tree;
@@ -94,12 +96,18 @@ function failText({ numbers, tested }) {
 export async function runBatch({ client, numbers, repoDir, budgetMs, now = new Date(), sleep, test = (ns) => runCombined({ client, numbers: ns, repoDir, ...(budgetMs ? { budgetMs } : {}) }) }) {
   const before = await recheck(client, numbers, now);
   if (before.problem) return { ok: true, result: 'NOT_READY', merged: [], reason: before.problem };
-  const tested = await test(numbers);
+  const mark = async (heads, text) => { for (const h of heads) await client.post(`${R}/issues/${h.pr}/comments`, `${text}\n\n${batchFailedMarker(h.head)}\n— PM (Claude)`); };
+  let tested;
+  try { tested = await test(numbers); } catch (e) {
+    // Hết giờ hay sandbox hỏng: không đánh dấu thì nhịp nào cũng chọn lại đúng nhóm này và chặn mọi PR khác (review pm-skill #47).
+    await mark(before.items.map(({ pr }) => ({ pr: pr.number, head: pr.headSha })), `**Test gộp ${list(numbers)}: không chạy xong** (hết giờ hoặc lỗi máy test). Không merge PR nào; cổng sẽ test riêng từng PR. Tác giả chưa cần làm gì.`).catch(() => {});
+    throw e;
+  }
   const x = tested.result;
   const seconds = Math.round(tested.seconds);
   if (x.conflict || !x.check?.ok || !x.e2e || x.e2e.failed !== 0) {
     const text = failText({ numbers, tested });
-    for (const h of tested.heads) await client.post(`${R}/issues/${h.pr}/comments`, `${text}\n\n${batchFailedMarker(h.head)}\n— PM (Claude)`);
+    await mark(tested.heads, text);
     return { ok: true, result: 'FAIL', merged: [], base: tested.base, seconds, report: text };
   }
   return { ok: true, result: 'PASS', base: tested.base, seconds, e2e: x.e2e, ...(await mergeBatch({ client, tested, now, ...(sleep ? { sleep } : {}) })) };
