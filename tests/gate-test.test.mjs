@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { formatTestComment, parsePlaywrightJson, blockingDeps } from '../scripts/lib/gate-test.mjs';
+import { runCombined, formatTestComment, parsePlaywrightJson, blockingDeps } from '../scripts/lib/gate-test.mjs';
 
 const spec = (title, file, ok, project = 'desktop') => ({ title, file, ok, tests: [{ projectName: project, results: [] }] });
 const report = (stats, specs) => ({ stats, suites: [{ title: 'a.spec.ts', specs, suites: [{ title: 'nhóm', specs: [spec('lồng', 'b.spec.ts', false, 'phone-portrait')] }] }] });
@@ -170,6 +170,26 @@ describe('runTest: bản clone riêng, user riêng, mạng riêng (PO chốt 03/
     ]);
     expect(s.posts).toHaveLength(1);
     expect(s.posts[0][1]).toContain(`<!-- pm-test: PASS sha=${HEAD} base=${MAIN} -->`);
+  });
+  const both = (s) => runCombined({ client: s.client, numbers: [7, 8], repoDir: '/repo', run: s.run, log: () => {}, env: { HOME: REAL_HOME }, cacheRoot: s.cacheRoot });
+  it('test gộp: gộp lần lượt từng PR trong sandbox, đọc cây TRƯỚC khi chạy mã PR, check và Playwright đúng một lần, không đăng gì', async () => {
+    const s = setup();
+    const r = await both(s);
+    expect(r).toMatchObject({ base: MAIN, heads: [{ pr: 7, head: HEAD }, { pr: 8, head: HEAD }], result: { check: { ok: true }, e2e: { failed: 0 } } });
+    expect(r.trees).toHaveLength(2);
+    expect(names(s).filter((n) => n.startsWith('sandbox:'))).toEqual(['sandbox:sh -c', 'sandbox:git user.name=pm-gate', 'sandbox:git rev-parse', 'sandbox:git user.name=pm-gate', 'sandbox:git rev-parse', 'sandbox:npm run', 'sandbox:npx playwright']);
+    expect(find(s, 'git', '+refs/pull/8/head:refs/pm-gate/pr-8').args).toContain('+refs/pull/7/head:refs/pm-gate/pr-7');
+    expect(s.calls.filter((c) => c.args[0] === 'update-ref').map((c) => c.args[2])).toEqual(['refs/pm-gate/pr-7', 'refs/pm-gate/pr-8']);
+    expect(s.posts).toEqual([]);
+  });
+  it('test gộp: PR xung đột trong nhóm → nêu đúng PR, không chạy check/Playwright', async () => {
+    const s = setup({ fail: /^git -c user.name=pm-gate/, failTail: 'CONFLICT (content): Merge conflict in a.ts' });
+    expect((await both(s)).result).toEqual({ conflict: true, conflictPr: 7, check: null, e2e: null });
+    expect(s.calls.some((c) => c.cmd === 'npx' || (c.cmd === 'npm' && c.args[0] === 'run'))).toBe(false);
+  });
+  it('test gộp: file dependency khác main sau khi gộp → từ chối', async () => {
+    const s = setup({ mergeWrites: { '.npmrc': 'x=1' } });
+    await expect(both(s)).rejects.toThrow(/dependency.*PM kiểm tay/);
   });
   it('playwright: số worker = số CPU (tối thiểu 3) và ngân sách mặc định 1800 giây (17/12: 431 test mất 16–20 phút)', async () => {
     const s = setup();

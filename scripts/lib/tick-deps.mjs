@@ -14,6 +14,7 @@ import { parseRegistry } from './registry-doc.mjs';
 import { failRelays } from './relay.mjs';
 import { pendingQuestions } from './questions.mjs';
 import { runTest } from './gate-test.mjs';
+import { runBatch } from './gate-batch.mjs';
 
 export const SPRINT_DISPATCH_HOURS = 6;
 /** Chỉ đọc bình luận #47 trong ngần này ngày (API trả cũ → mới; không lọc thì quá 1000 bình luận sẽ mất dấu mới). */
@@ -35,6 +36,7 @@ export function realDeps({ client, now = new Date(), repoDir, mods, fileExists =
     notify: (number) => runNotify({ client, number, now }),
     takeover: (number) => runTakeover({ client, number, now }),
     test: (number, budgetMs) => runTest({ client, number, repoDir, ...(budgetMs ? { budgetMs } : {}) }),
+    batch: (numbers, budgetMs) => runBatch({ client, numbers, repoDir, budgetMs }),
     merge: (number) => runMerge({ client, number, now }),
     marker: (number, marker) => postMarker({ client, number, marker, text: 'Cần PO quyết (PM trực đã báo trong phiên PM trực).' }),
     deadlines: () => mods.runDeadlines({ client, now }),

@@ -145,11 +145,13 @@ export const CONFLICT_STALE_HOURS = 2;
 
 const hasNudged = (comments, sha) => (comments ?? []).some((c) => isTrusted(c) && body(c).includes(`<!-- nudge-conflict sha=${sha} -->`));
 
-const hasMarker = (comments, marker) => (comments ?? []).filter((c) => isTrusted(c) && body(c).includes(marker)).reduce((m, c) => Math.max(m, ts(c)), -Infinity);
+export const hasMarker = (comments, marker) => (comments ?? []).filter((c) => isTrusted(c) && body(c).includes(marker)).reduce((m, c) => Math.max(m, ts(c)), -Infinity);
 
 /**
  * pr: {number, author, headRef, headSha, draft, mergeableState, files[], comments[], reviews[], labels?[]}
- * ctx: {mainSha, now: Date, docsOnlyBases?: Set<sha>}
+ * ctx: {mainSha, now: Date, docsOnlyBases?: Set<sha>, assumeTested?: boolean}
+ * `assumeTested` (test gộp, PO 22/12): coi như pm-test xanh để biết PR còn thiếu gì khác không. Chỉ gate-batch.mjs dùng, khi cả nhóm
+ * đã/sẽ được test chung; pm-test FAIL đúng (head, main hiện tại) vẫn chặn.
  * → {action: 'conflict'|'resolve_conflict'|'notify'|'test'|'review'|'merge'|'takeover'|'ask_po'|'wait', reason, reviewer?, kind?, ruleChange?}
  */
 // 19/12 (PR #331 kẹt 8 giờ): package.json chỉ đổi "scripts" thì không đổi dependency → cho đi luồng test bình thường.
@@ -244,17 +246,18 @@ export function decideGate(pr, ctx) {
   // `docsOnlyBases`: các main cũ mà từ đó tới main hiện tại chỉ đổi tài liệu → kết quả test vẫn dùng được (PO 09/12).
   const current = (b) => b === ctx.mainSha || Boolean(ctx.docsOnlyBases?.has(b));
   const lastTest = latest(forHead.filter((t) => current(t.base)));
+  const needsTest = touchesCode && lastTest?.result !== 'PASS' && !ctx.assumeTested;
   if (touchesCode) {
     if (lastTest?.result === 'FAIL') return wait('test đỏ trên (head, main) hiện tại: tác giả sửa rồi push (hoặc PM chạy lại --test)');
     // Review cần pm-test PASS cho head (bất kể main lúc đó); nếu chưa có thì test trước.
-    if (!lastTest && !forHead.some((t) => t.result === 'PASS')) return { action: 'test', reason: 'chưa có pm-test cho head' };
+    if (needsTest && !lastTest && !forHead.some((t) => t.result === 'PASS')) return { action: 'test', reason: 'chưa có pm-test cho head' };
   }
 
   if (devVisual) {
     const others = DEVS.filter((l) => l !== pr.author);
     const g = devGate(others, '');
     if (g) return !devVerdictFor(pr, others) && needsPrecheck(pr, ctx.now) ? { ...g, precheck: true } : g;
-    if (touchesCode && lastTest?.result !== 'PASS') return { action: 'test', reason: 'main đã đổi kể từ lần test gần nhất' };
+    if (needsTest) return { action: 'test', reason: 'main đã đổi kể từ lần test gần nhất' };
     return { action: 'merge', reason: `${touchesCode ? 'pm-test xanh, ' : ''}dev duyệt ĐẠT (D-040)` };
   }
 
@@ -290,7 +293,7 @@ export function decideGate(pr, ctx) {
   if (last.result === 'FAIL') return wait('review CẦN SỬA (verdict FAIL): chờ tác giả sửa và push');
 
   // pm-test phải đúng cặp (head, main hiện tại): main đổi → test lại (thay cho job integration).
-  if (touchesCode && lastTest?.result !== 'PASS') return { action: 'test', reason: 'main đã đổi kể từ lần test gần nhất' };
+  if (needsTest) return { action: 'test', reason: 'main đã đổi kể từ lần test gần nhất' };
 
   // D-040: PR của PM đổi màn hình cần thêm một dev ĐẠT về hình ảnh (sau khi Opus ĐẠT code).
   if (isPm && touchesVisual) {
