@@ -93,6 +93,13 @@ export async function runTick({ now = new Date(), deps }) {
   // 5. Phiên cần mở. Dấu "đã mở" do PM trực đăng SAU khi create_session thành công (lệnh `confirm`, thay <SESSION_ID>);
   //    mở hỏng thì không có dấu và nhịp sau tự đưa lại (D-032).
   const SID = '<SESSION_ID>';
+  // PO 22/12: Opus xem hình trước cho PR hình của dev, dev kia vẫn chốt (D-040). Cổng tự tính từ dấu trên PR nên mở hỏng thì nhịp sau đưa lại.
+  for (const a of (gate.prechecks ?? []).filter((x) => !merged.includes(x.pr))) {
+    sessions.push({
+      type: 'precheck', pr: a.pr, head: a.head, model: 'claude-opus-5-6', effort: 'low', title: `PM xem hình trước: PR #${a.pr}`, prompt: 'visual-precheck',
+      confirm: `node scripts/pm-opened.mjs precheck --pr ${a.pr} --head ${a.head} --session ${SID}`,
+    });
+  }
   for (const a of gate.actions.filter((x) => x.action === 'review' && !merged.includes(x.pr))) {
     sessions.push({
       type: 'review', pr: a.pr, head: a.head, model: a.reviewer, effort: a.effort, title: `PM review ${MODEL_NAME[a.reviewer]}${a.visual ? ' (hình ảnh)' : ''}: PR #${a.pr}`, prompt: a.visual ? 'review-visual' : 'review',

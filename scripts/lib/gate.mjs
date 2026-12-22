@@ -130,6 +130,12 @@ export function parseMarkers(comments) {
   return { tests, verdicts, askPo };
 }
 
+/** PO 22/12: head này còn cần phiên Opus xem hình trước (chưa có kết quả, chưa mở phiên hoặc phiên mở quá 90 phút mà không có kết quả). */
+const needsPrecheck = (pr, now) => {
+  if (hasMarker(pr.comments, `<!-- pm-precheck-done sha=${pr.headSha} -->`) > -Infinity) return false;
+  return now.getTime() - hasMarker(pr.comments, `<!-- pm-precheck-dispatch sha=${pr.headSha} `) >= REVIEW_DISPATCH_MINUTES * 60000;
+};
+
 /** Phiên gỡ conflict PR của PM mở quá lâu mà PR vẫn conflict → báo PO. */
 export const CONFLICT_STALE_HOURS = 2;
 
@@ -241,8 +247,9 @@ export function decideGate(pr, ctx) {
   }
 
   if (devVisual) {
-    const g = devGate(DEVS.filter((l) => l !== pr.author), '');
-    if (g) return g;
+    const others = DEVS.filter((l) => l !== pr.author);
+    const g = devGate(others, '');
+    if (g) return !devVerdictFor(pr, others) && needsPrecheck(pr, ctx.now) ? { ...g, precheck: true } : g;
     if (touchesCode && lastTest?.result !== 'PASS') return { action: 'test', reason: 'main đã đổi kể từ lần test gần nhất' };
     return { action: 'merge', reason: `${touchesCode ? 'pm-test xanh, ' : ''}dev duyệt ĐẠT (D-040)` };
   }

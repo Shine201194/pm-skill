@@ -2,6 +2,7 @@
 // PM trực chạy lệnh này NGAY SAU khi create_session / archive_session thành công (D-032). Chưa có dấu thì nhịp sau
 // pm-tick tự đưa lại phiên vào sessions_to_open, nên mở hỏng không bị khóa.
 //   node scripts/pm-opened.mjs review   --pr N --head SHA --reviewer opus|sonnet --session session_X
+//   node scripts/pm-opened.mjs precheck --pr N --head SHA --session session_X
 //   node scripts/pm-opened.mjs conflict --pr N --head SHA --session session_X
 //   node scripts/pm-opened.mjs sprint   --sprint S1 --session session_X
 //   node scripts/pm-opened.mjs archived --session session_X
@@ -9,7 +10,7 @@
 //   node scripts/pm-opened.mjs relayed  --pr N --head SHA --session session_X   (đã send_message verdict hoặc pm-test FAIL vào phiên)
 import { parseArgs } from 'node:util';
 import { cliMain, isMain } from './lib/cli.mjs';
-import { archivedMarker, conflictOpenedMarkers, reviewOpenedMarkers, sprintOpenedMarker, wokeMarker } from './lib/dispatch.mjs';
+import { precheckOpenedMarkers, archivedMarker, conflictOpenedMarkers, reviewOpenedMarkers, sprintOpenedMarker, wokeMarker } from './lib/dispatch.mjs';
 import { createClient, PmError, REPO } from './lib/gh.mjs';
 import { relayedMarker } from './lib/relay.mjs';
 
@@ -32,6 +33,10 @@ export async function runOpened(argv, { client = createClient() } = {}) {
     // #47 trước: lỗi giữa hai bước thì phiên vẫn nằm trong danh sách archive (review pm-skill#1).
     await comment(client, REGISTRY, `Đã mở phiên review PR #${Number(v.pr)}.`, m.registry);
     await comment(client, Number(v.pr), `PM trực đã mở phiên review ${v.reviewer === 'opus' ? 'Opus' : 'Sonnet'} cho commit này.`, m.pr);
+  } else if (cmd === 'precheck') {
+    const m = precheckOpenedMarkers({ pr: v.pr, head: v.head, session: v.session });
+    await comment(client, REGISTRY, `Đã mở phiên xem hình trước PR #${Number(v.pr)}.`, m.registry);
+    await comment(client, Number(v.pr), 'PM trực đã mở phiên xem hình trước cho commit này (chỉ góp ý, không thay dòng DUYỆT của dev).', m.pr);
   } else if (cmd === 'conflict') {
     const m = conflictOpenedMarkers({ pr: v.pr, head: v.head, session: v.session });
     await comment(client, REGISTRY, `Đã mở phiên gỡ conflict PR #${Number(v.pr)}.`, m.registry);
@@ -46,7 +51,7 @@ export async function runOpened(argv, { client = createClient() } = {}) {
     if (!/^[1-9]\d*$/.test(String(v.pr))) throw new PmError(`Giá trị không hợp lệ: --pr ${v.pr}`);
     await comment(client, Number(v.pr), 'PM trực đã chuyển kết quả FAIL của commit này vào phiên đang làm PR.', relayedMarker({ head: v.head, session: v.session }));
   } else {
-    throw new PmError(`Lệnh không hợp lệ: ${cmd ?? '(trống)'}. Dùng review, conflict, sprint, archived, woke hoặc relayed`);
+    throw new PmError(`Lệnh không hợp lệ: ${cmd ?? '(trống)'}. Dùng review, precheck, conflict, sprint, archived, woke hoặc relayed`);
   }
   return { ok: true, action: cmd, session: v.session };
 }

@@ -197,6 +197,14 @@ describe('runTick: test và merge', () => {
 });
 
 describe('runTick: mở phiên (sessions_to_open), không mở trùng', () => {
+  it('gate.prechecks → mở Opus xem hình trước; còn trong danh sách thì nhịp sau đưa lại; PR vừa merge trong nhịp thì bỏ (PO 22/12)', async () => {
+    const g = { ...emptyGate([act(9, 'merge')]), prechecks: [{ pr: 7, head: 'h7' }, { pr: 9, head: 'h9' }] };
+    const want = [{
+      type: 'precheck', pr: 7, head: 'h7', model: 'claude-opus-5-6', effort: 'low', title: 'PM xem hình trước: PR #7', prompt: 'visual-precheck',
+      confirm: 'node scripts/pm-opened.mjs precheck --pr 7 --head h7 --session <SESSION_ID>',
+    }];
+    for (let k = 0; k < 2; k++) expect((await runTick({ now: AT_45, deps: world({ gates: [g] }).deps })).sessions_to_open).toEqual(want);
+  });
   it('review: model/effort/title theo gate; KHÔNG tự đăng dấu, trả lệnh confirm để đăng sau khi mở được (D-032)', async () => {
     const w = world({ gates: [emptyGate([act(7, 'review', { reviewer: 'opus', effort: 'low', head: 'h7' }), act(8, 'review', { reviewer: 'sonnet', effort: 'medium', head: 'h8' })])] });
     const out = await runTick({ now: AT_45, deps: w.deps });

@@ -283,6 +283,19 @@ describe('D-030: effort, takeover, dấu giao việc, đổi luật (D-034)', ()
     expect(await runNotify({ client: w.client, number: 80, now: NOW })).toMatchObject({ posted: true, kind: 'dev-review' });
     expect(w.writes.at(-1)[2]).toMatch(/nudge-dev-review sha=h80abcdef[\s\S]*@luthecat0202[\s\S]*DUYỆT: ĐẠT h80abcd/);
   });
+  it('prechecks (PO 22/12): đã nhắc mà chưa mở phiên xem hình thì vẫn đưa lại; đã mở / đã có kết quả / dev đã duyệt thì thôi; quá 90 phút không kết quả thì mở lại', async () => {
+    const h = 'h80abcdef';
+    const run = async (extra, over = {}) => (await runGate({ client: fake({ prs: [{ number: 80, author: 'Lycat0202', headRef: 'l/80-x', headSha: h, files: ['src/game/ui/topHud.ts'], stats: { additions: 5, deletions: 2 }, comments: [passTest(h), ...extra], ...over }] }).client, now: NOW })).prechecks;
+    const nudge = botC(`<!-- nudge-dev-review sha=${h} -->`, 1);
+    const want = [{ pr: 80, head: h }];
+    expect(await run([])).toEqual(want);
+    expect(await run([nudge])).toEqual(want); // create_session hỏng ở nhịp trước: không có dấu mở
+    expect(await run([nudge, botC(`<!-- pm-precheck-dispatch sha=${h} session=session_A -->`, 1)])).toEqual([]);
+    expect(await run([nudge, botC(`<!-- pm-precheck-dispatch sha=${h} session=session_A -->`, 2)])).toEqual(want);
+    expect(await run([nudge, botC(`<!-- pm-precheck-dispatch sha=${h} session=session_A -->`, 2), botC(`Không thấy chỗ lệch\n<!-- pm-precheck-done sha=${h} -->`, 1.8)])).toEqual([]);
+    expect(await run([nudge, { ...botC(`DUYỆT: ĐẠT ${h}`, 0.5), user: { login: 'luthecat0202' } }])).toEqual([]);
+    expect(await run([], { author: 'Shine201194', headRef: 'claude/80-x' })).toEqual([]);
+  });
   it('runTakeover: gắn pm-viec + bình luận khi decideGate vẫn trả takeover', async () => {
     const fail = (h, ago) => botC(`<!-- pm-reviewer: sonnet -->\n<!-- pm-verdict: FAIL sha=${h} -->`, ago);
     const pr = { number: 73, author: 'Lycat0202', headRef: 'l/73-x', headSha: 'h73', files: ['src/game/a.ts'], comments: [passTest('h73'), fail('a', 9), fail('b', 6), fail('h73', 3)] };
