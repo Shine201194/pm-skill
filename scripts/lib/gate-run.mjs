@@ -79,7 +79,8 @@ export async function runGate({ client, now = new Date() }) {
     pr: p.number, title: p.title, author: p.author, action: d.action, reason: d.reason, head: p.headSha, ...(d.reviewer ? { reviewer: d.reviewer, effort: reviewEffort(p.fileStats, d.reviewer, d.visual) } : {}), ...(d.kind ? { kind: d.kind } : {}), ...(d.visual ? { visual: true } : {}),
   }));
   const waiting = decided.filter((x) => x.d.action === 'wait').map(({ p, d }) => ({ pr: p.number, reason: d.reason }));
-  return { ok: true, main: mainSha, actions, waiting };
+  const prechecks = decided.filter((x) => x.d.precheck).map(({ p }) => ({ pr: p.number, head: p.headSha }));
+  return { ok: true, main: mainSha, actions, waiting, prechecks };
 }
 
 async function loadOne(client, number, now) {

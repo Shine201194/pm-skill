@@ -2,7 +2,6 @@
 // → báo cáo cho PO + danh sách phiên cần mở. Phần điều phối thuần: mọi tác động ra ngoài đi qua `deps` (để test thứ tự,
 // giới hạn, chống mở trùng). Các script con (pm-scan, pm-gate, pm-deadlines, pm-daily) giữ làm thư viện.
 import { vnDayKey } from './time.mjs';
-import { PM_ACCOUNT } from './gate.mjs';
 import { RULE_REPORT_ISSUE } from './gh.mjs';
 
 export const MAX_TESTS_PER_TICK = 4; // PO 10/12: test nhiều PR hơn mỗi nhịp; TICK_TEST_BUDGET_MS vẫn chặn tổng
@@ -39,13 +38,8 @@ export async function runTick({ now = new Date(), deps }) {
 
   // 2. Việc nhắc/giao lại không tốn test: conflict, sửa .github/, PR dev CẦN SỬA 3 lần, PR PM CẦN SỬA 3 lần.
   const sessions = [];
-  const precheck = [];
   for (const a of gate.actions) {
-    if (a.action === 'conflict' || a.action === 'notify') {
-      const ok = await guard(`nhắc PR #${a.pr}`, async () => { await deps.notify(a.pr); return true; });
-      // PO 22/12: Opus xem hình trước cho PR hình của dev, dev kia vẫn là người chốt (D-040). Lời nhắc chỉ có một lần mỗi head nên phiên cũng vậy.
-      if (ok && a.kind === 'dev-review' && a.author !== PM_ACCOUNT) precheck.push(a);
-    }
+    if (a.action === 'conflict' || a.action === 'notify') await guard(`nhắc PR #${a.pr}`, () => deps.notify(a.pr));
     // Nhận lại: chỉ gắn nhãn pm-viec; phiên việc cho PR do pm-scan đưa vào needs_session (ghi sổ #47 sau khi mở được).
     else if (a.action === 'takeover') await guard(`PM nhận lại PR #${a.pr}`, () => deps.takeover(a.pr));
     else if (a.action === 'ask_po') {
@@ -99,10 +93,11 @@ export async function runTick({ now = new Date(), deps }) {
   // 5. Phiên cần mở. Dấu "đã mở" do PM trực đăng SAU khi create_session thành công (lệnh `confirm`, thay <SESSION_ID>);
   //    mở hỏng thì không có dấu và nhịp sau tự đưa lại (D-032).
   const SID = '<SESSION_ID>';
-  for (const a of precheck) {
+  // PO 22/12: Opus xem hình trước cho PR hình của dev, dev kia vẫn chốt (D-040). Cổng tự tính từ dấu trên PR nên mở hỏng thì nhịp sau đưa lại.
+  for (const a of (gate.prechecks ?? []).filter((x) => !merged.includes(x.pr))) {
     sessions.push({
-      type: 'review', pr: a.pr, head: a.head, model: 'claude-opus-5-6', effort: 'low', title: `PM xem hình trước: PR #${a.pr}`, prompt: 'visual-precheck',
-      confirm: `node scripts/pm-opened.mjs review --pr ${a.pr} --head ${a.head} --reviewer opus --session ${SID}`,
+      type: 'precheck', pr: a.pr, head: a.head, model: 'claude-opus-5-6', effort: 'low', title: `PM xem hình trước: PR #${a.pr}`, prompt: 'visual-precheck',
+      confirm: `node scripts/pm-opened.mjs precheck --pr ${a.pr} --head ${a.head} --session ${SID}`,
     });
   }
   for (const a of gate.actions.filter((x) => x.action === 'review' && !merged.includes(x.pr))) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { archiveCandidates, archivedMarker, countWoke, wokeMarker, conflictOpenedMarkers, parseOpened, reviewOpenedMarkers, sprintOpenedMarker } from '../scripts/lib/dispatch.mjs';
+import { precheckOpenedMarkers, archiveCandidates, archivedMarker, countWoke, wokeMarker, conflictOpenedMarkers, parseOpened, reviewOpenedMarkers, sprintOpenedMarker } from '../scripts/lib/dispatch.mjs';
 
 const NOW = new Date('2026-12-03T05:00:00Z');
 const iso = (min) => new Date(NOW.getTime() - min * 60000).toISOString();
@@ -89,5 +89,17 @@ describe('đánh thức phiên kẹt (PO 09/12)', () => {
     const c = countWoke([pm(wokeMarker('session_A')), pm(wokeMarker('session_A')), pm(wokeMarker('session_B')), dev(wokeMarker('session_B'))]);
     expect(c.get('session_A')).toBe(2);
     expect(c.get('session_B')).toBe(1);
+  });
+});
+
+describe('phiên xem hình trước (PO 22/12)', () => {
+  it('dấu mở đọc lại được; archive khi precheckDone (có kết quả, head đổi hoặc PR đóng)', () => {
+    const m = precheckOpenedMarkers({ pr: '80', head: 'abc1', session: 'session_P' });
+    expect(m.pr).toBe('<!-- pm-precheck-dispatch sha=abc1 session=session_P -->');
+    const opened = parseOpened([{ user: { login: 'Shine201194' }, created_at: '2026-12-22T00:00:00Z', body: m.registry }]);
+    expect(opened).toEqual([expect.objectContaining({ type: 'precheck', pr: 80, head: 'abc1', session: 'session_P' })]);
+    const base = { now: new Date('2026-12-22T01:00:00Z'), prDone: () => false, reviewFileExists: () => false };
+    expect(archiveCandidates(opened, base)).toEqual([]);
+    expect(archiveCandidates(opened, { ...base, precheckDone: () => true })).toEqual([expect.objectContaining({ session: 'session_P' })]);
   });
 });
