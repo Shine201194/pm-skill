@@ -69,7 +69,8 @@ export function formatTestComment({ head, main, conflict = false, check, e2e, se
 // Biến môi trường được phép truyền cho lệnh chạy code của PR (npm ci có postinstall, npm run check chạy tests/ và
 // package.json của PR, Playwright chạy playwright.config.ts của PR). Token bị loại: code của dev không được đăng dấu
 // dưới tên PM hay merge/push (Opus review #79, mục 2).
-const ENV_ALLOW = /^(PATH|HOME|USER|LANG|LC_\w+|TMPDIR|TERM|TZ|CI|NODE_\w+|npm_config_\w+|PLAYWRIGHT_\w+|(HTTPS?|ALL|NO)_PROXY|SSL_CERT_(FILE|DIR)|CURL_CA_BUNDLE|REQUESTS_CA_BUNDLE|GIT_SSL_CAINFO)$/i;
+// CHROMIUM_WEBGL_RENDERER(_FIRST), SWIFTSHADER_THREADS: máy cloud đặt sẵn để Chromium vẽ WebGL bằng bản SwiftShader nhanh; thiếu thì e2e quá giờ (22/12).
+const ENV_ALLOW = /^(CHROMIUM_WEBGL_RENDERER(_FIRST)?|SWIFTSHADER_THREADS|PATH|HOME|USER|LANG|LC_\w+|TMPDIR|TERM|TZ|CI|NODE_\w+|npm_config_\w+|PLAYWRIGHT_\w+|(HTTPS?|ALL|NO)_PROXY|SSL_CERT_(FILE|DIR)|CURL_CA_BUNDLE|REQUESTS_CA_BUNDLE|GIT_SSL_CAINFO)$/i;
 const ENV_DENY = /TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH|USERCONFIG|GLOBALCONFIG|^GH_|^GITHUB_|_KEY$/i;
 export function safeEnv(env) {
   return Object.fromEntries(Object.entries(env).filter(([k]) => ENV_ALLOW.test(k) && !ENV_DENY.test(k)));
