@@ -420,6 +420,7 @@ describe('lịch sử git cũ (viết lại 25/12)', () => {
     expect(w.writes.filter(([m]) => m === 'PUT')).toEqual([]);
     expect(await runNotify({ client: w.client, number: 60, now: NOW })).toMatchObject({ posted: true, kind: 'old-history' });
     expect(w.writes.at(-1)[2]).toContain('<!-- nudge-old-history sha=h60 -->');
+    expect(w.writes.at(-1)[2]).toContain('git push origin --delete luthecat0202/60-x');
     const again = fake({ prs: [pr({ history: 'old', comments: [passTest('h60'), passVerdict('h60'), botC('<!-- nudge-old-history sha=h60 -->')] })] });
     expect(await runNotify({ client: again.client, number: 60, now: NOW })).toMatchObject({ posted: false, action: 'wait' });
   });

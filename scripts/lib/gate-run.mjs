@@ -8,7 +8,8 @@ const R = `repos/${REPO}`;
 
 /**
  * Lịch sử happy-farm viết lại ngày 25/12/2026 để bỏ ảnh cũ (216 MB → 34 MB). Đây là commit GỐC của lịch sử cũ: nhánh nào
- * chứa nó (đẩy lên hoặc merge từ bản clone cũ) sẽ kéo toàn bộ ảnh cũ quay lại, nên cổng không merge.
+ * chứa nó (đẩy từ bản clone cũ, hoặc merge hai lịch sử) làm ảnh cũ quay lại repo chừng nào nhánh còn, nên cổng không nhận
+ * và nhắc tác giả làm lại, xóa nhánh.
  */
 const OLD_ROOT = '6fba3437345e5438b4a929cef425b6dd50ad988d';
 
@@ -210,7 +211,7 @@ ${(d.reviewers ?? []).map((l) => `@${l}`).join(' hoặc ')} nhờ duyệt **hìn
   protected: (pr) => `<!-- nudge-protected sha=${pr.headSha} -->
 @${pr.author} PR của dev không được sửa \`.github/\` (D-010): cổng merge không tự merge được PR này. Hãy tách phần \`.github/\` ra khỏi PR (PM xử lý workflow trong phiên PM), rồi push.\n\n— PM (Claude)`,
   'old-history': (pr) => `<!-- nudge-old-history sha=${pr.headSha} -->
-@${pr.author} nhánh này mang **lịch sử git cũ** (trước lần viết lại 25/12), merge vào sẽ kéo hơn 180 MB ảnh cũ quay lại nên cổng chặn. Cách sửa: clone repo mới vào thư mục mới, tạo nhánh mới từ \`main\`, rồi ở bản cũ chạy \`git format-patch\` cho các commit của bạn và \`git am\` ở bản mới, mở PR mới. Đừng \`git pull\` hay merge giữa hai bản.\n\n— PM (Claude)`,
+@${pr.author} nhánh này mang **lịch sử git cũ** (trước lần viết lại 25/12), làm hơn 180 MB ảnh cũ quay lại repo, nên cổng không nhận. Cách sửa: clone repo mới vào thư mục mới, tạo nhánh mới từ \`main\`, rồi ở bản cũ chạy \`git format-patch\` cho các commit của bạn và \`git am\` ở bản mới, mở PR mới, rồi đóng PR này và xóa nhánh (\`git push origin --delete ${pr.headRef}\`). Đừng \`git pull\` hay merge giữa hai bản.\n\n— PM (Claude)`,
 };
 
 /** Nhắc tác giả PR dev (conflict, hoặc sửa `.github/`), một lần cho mỗi head (conflict dùng cùng dấu với scripts/nudge.sh). */
