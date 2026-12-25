@@ -193,6 +193,12 @@ export function decideGate(pr, ctx) {
 
   if (pr.draft) return wait('draft');
   if (!files.length) return wait('PR không có file nào');
+  if (pr.oldHistory === 'unknown') return wait('chưa kiểm được lịch sử git của nhánh (GitHub lỗi): chờ nhịp sau');
+  if (pr.oldHistory) {
+    return hasMarker(pr.comments, `<!-- nudge-old-history sha=${head} -->`) > -Infinity
+      ? wait('nhánh mang lịch sử git cũ: chờ tác giả làm lại từ bản clone mới')
+      : { action: 'notify', kind: 'old-history', reason: 'nhánh mang lịch sử git cũ: nhắc tác giả làm lại từ bản clone mới' };
+  }
   const depFiles = files.filter((f) => DEPS_PATHS.test(f));
   const scriptsOnly = depFiles.length === 1 && depFiles[0] === 'package.json' && pr.pkgScriptsOnly === true;
   if (depFiles.length && !scriptsOnly) return wait('PR đổi dependency (package.json, package-lock.json, .npmrc): không tự test, PM kiểm tay');

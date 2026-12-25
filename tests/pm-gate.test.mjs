@@ -23,8 +23,16 @@ function fake({ main = 'main1', prs = [] }) {
     for (const [ref, text] of Object.entries(p.pkg ?? {})) data[`${R}/contents/package.json?ref=${ref}`] = text === null ? undefined : { encoding: 'base64', content: Buffer.from(text).toString('base64') };
   }
   const norm = (path) => path.replace(/([?&])per_page=100&page=\d+/, '').replace(/[?&]$/, '');
+  const heads = Object.fromEntries(prs.map((p) => [p.headSha, p.history]));
   const client = {
-    get: async (path) => { if (!(norm(path) in data)) throw new Error(`không dự kiến: ${path}`); return data[norm(path)]; },
+    get: async (path) => {
+      const cmp = /\/compare\/[0-9a-f]{40}\.\.\.([^?]+)/.exec(path);
+      if (cmp) {
+        if (heads[cmp[1]] === 'old') return { status: 'ahead' };
+        throw new Error(heads[cmp[1]] === 'error' ? 'GitHub API lỗi: HTTP 502' : 'GitHub API lỗi: No common ancestor (HTTP 404)');
+      }
+      if (!(norm(path) in data)) throw new Error(`không dự kiến: ${path}`); return data[norm(path)];
+    },
     getAll: async (path) => { if (!(norm(path) in data)) throw new Error(`không dự kiến: ${path}`); return data[norm(path)]; },
     post: async (path, body) => { writes.push(['POST', path, body]); return {}; },
     put: async (path, body) => { writes.push(['PUT', path, body]); return {}; },
@@ -401,5 +409,31 @@ describe('stripSessionLinks: các dạng link khác (review #26)', () => {
     expect(stripSessionLinks('a <https://claude.ai/code/session_01A> b')).toBe('a b');
     expect(stripSessionLinks('a www.claude.ai/code/session_01A b')).toBe('a b');
     for (const t of ['x CLAUDE.AI/code/session_ZZ y', 'claude.ai/code/session_']) expect(SESSION_LINK.test(stripSessionLinks(t))).toBe(false);
+  });
+});
+
+describe('lịch sử git cũ (viết lại 25/12)', () => {
+  const pr = (o) => ({ number: 60, author: 'luthecat0202', headRef: 'luthecat0202/60-x', headSha: 'h60', comments: [passTest('h60'), passVerdict('h60')], ...o });
+  it('nhánh mang lịch sử cũ thì không merge, nhắc tác giả một lần mỗi head', async () => {
+    const w = fake({ prs: [pr({ history: 'old' })] });
+    expect(await runMerge({ client: w.client, number: 60, now: NOW })).toMatchObject({ merged: false });
+    expect(w.writes.filter(([m]) => m === 'PUT')).toEqual([]);
+    expect(await runNotify({ client: w.client, number: 60, now: NOW })).toMatchObject({ posted: true, kind: 'old-history' });
+    expect(w.writes.at(-1)[2]).toContain('<!-- nudge-old-history sha=h60 -->');
+    expect(w.writes.at(-1)[2]).toContain('git push origin --delete luthecat0202/60-x');
+    const again = fake({ prs: [pr({ history: 'old', comments: [passTest('h60'), passVerdict('h60'), botC('<!-- nudge-old-history sha=h60 -->')] })] });
+    expect(await runNotify({ client: again.client, number: 60, now: NOW })).toMatchObject({ posted: false, action: 'wait' });
+  });
+  it('PR của PM và PR chỉ có tài liệu cũng bị chặn', async () => {
+    const w = fake({ prs: [pr({ author: 'Shine201194', headRef: 'claude/60-x', files: ['docs/a.md'], history: 'old' })] });
+    expect(await runMerge({ client: w.client, number: 60, now: NOW })).toMatchObject({ merged: false });
+  });
+  it('GitHub lỗi thì chờ, không đoán là sạch', async () => {
+    const w = fake({ prs: [pr({ history: 'error' })] });
+    expect(await runMerge({ client: w.client, number: 60, now: NOW })).toMatchObject({ merged: false, reason: expect.stringContaining('lịch sử git') });
+  });
+  it('nhánh sạch vẫn merge như thường', async () => {
+    const w = fake({ prs: [pr({})] });
+    expect(await runMerge({ client: w.client, number: 60, now: NOW })).toMatchObject({ merged: true });
   });
 });
