@@ -6,6 +6,22 @@ import { failedTests } from './gate-test.mjs';
 
 const R = `repos/${REPO}`;
 
+/**
+ * Lịch sử happy-farm viết lại ngày 25/12/2026 để bỏ ảnh cũ (216 MB → 34 MB). Đây là commit GỐC của lịch sử cũ: nhánh nào
+ * chứa nó (đẩy lên hoặc merge từ bản clone cũ) sẽ kéo toàn bộ ảnh cũ quay lại, nên cổng không merge.
+ */
+const OLD_ROOT = '6fba3437345e5438b4a929cef425b6dd50ad988d';
+
+/** true: có lịch sử cũ; false: sạch (GitHub trả 404, không chung gốc); 'unknown': GitHub lỗi, không đoán. */
+async function hasOldHistory(client, headSha) {
+  try {
+    const r = await client.get(`${R}/compare/${OLD_ROOT}...${headSha}?per_page=1`);
+    return ['ahead', 'identical'].includes(r?.status) ? true : 'unknown';
+  } catch (e) {
+    return /HTTP 404/.test(e?.message ?? '') ? false : 'unknown';
+  }
+}
+
 async function loadPr(client, p) {
   const n = p.number;
   const [detail, files, comments, reviews] = await Promise.all([
@@ -14,6 +30,7 @@ async function loadPr(client, p) {
     client.getAll(`${R}/issues/${n}/comments`, { maxPages: 5, softCap: true }),
     client.getAll(`${R}/pulls/${n}/reviews`, { maxPages: 3, softCap: true }),
   ]);
+  const oldHistory = await hasOldHistory(client, detail?.head?.sha ?? p.head?.sha);
   const names = [...new Set(files.flatMap((f) => [f.filename, f.previous_filename]).filter(Boolean).map(String))];
   // 19/12: package.json chỉ đổi "scripts" thì không phải đổi dependency (decideGate cho test). Đọc lỗi → false (vẫn chờ PM).
   let pkgScriptsOnlyFlag;
@@ -37,7 +54,7 @@ async function loadPr(client, p) {
     // File đổi tên: tính cả tên cũ, không thì chuyển `src/core/data/x.ts` thành `docs/x.md` sẽ lọt như tài liệu (Opus review #79).
     files: names,
     filesIncomplete: Number.isInteger(detail?.changed_files) && files.length < detail.changed_files,
-    comments, reviews,
+    comments, reviews, oldHistory,
     ...(pkgScriptsOnlyFlag === undefined ? {} : { pkgScriptsOnly: pkgScriptsOnlyFlag }),
   };
 }
@@ -192,6 +209,8 @@ const NUDGES = {
 ${(d.reviewers ?? []).map((l) => `@${l}`).join(' hoặc ')} nhờ duyệt **hình ảnh/UI** của PR này (D-040): kéo branch, chơi thử, so với art bible \`docs/design/ART_ISO.md\` + style tile, rồi bình luận một dòng riêng ở cuối: \`DUYỆT: ĐẠT ${String(pr.headSha).slice(0, 7)}\` hoặc \`DUYỆT: CẦN SỬA ${String(pr.headSha).slice(0, 7)}\` + danh sách lỗi. Lệch art bible là lỗi chặn.\n\n— PM (Claude)`,
   protected: (pr) => `<!-- nudge-protected sha=${pr.headSha} -->
 @${pr.author} PR của dev không được sửa \`.github/\` (D-010): cổng merge không tự merge được PR này. Hãy tách phần \`.github/\` ra khỏi PR (PM xử lý workflow trong phiên PM), rồi push.\n\n— PM (Claude)`,
+  'old-history': (pr) => `<!-- nudge-old-history sha=${pr.headSha} -->
+@${pr.author} nhánh này mang **lịch sử git cũ** (trước lần viết lại 25/12), merge vào sẽ kéo hơn 180 MB ảnh cũ quay lại nên cổng chặn. Cách sửa: clone repo mới vào thư mục mới, tạo nhánh mới từ \`main\`, rồi ở bản cũ chạy \`git format-patch\` cho các commit của bạn và \`git am\` ở bản mới, mở PR mới. Đừng \`git pull\` hay merge giữa hai bản.\n\n— PM (Claude)`,
 };
 
 /** Nhắc tác giả PR dev (conflict, hoặc sửa `.github/`), một lần cho mỗi head (conflict dùng cùng dấu với scripts/nudge.sh). */

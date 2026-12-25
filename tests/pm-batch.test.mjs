@@ -29,7 +29,7 @@ function world(numbers, o = {}) {
     throw new Error(`không dự kiến: ${path}`);
   };
   const client = {
-    get: read, getAll: read,
+    get: (path) => { if (path.includes('/compare/')) throw new Error('GitHub API lỗi: No common ancestor (HTTP 404)'); return read(path); }, getAll: read,
     post: async (path, body) => { st.writes.push(['POST', path, body]); const m = /\/issues\/(\d+)\/comments$/.exec(path); if (m && st.prs[m[1]]) st.prs[m[1]].comments.push(pm(body, 0)); return {}; },
     patch: async (path, body) => { st.writes.push(['PATCH', path, body]); return {}; },
     put: async (path, body) => {
