@@ -47,3 +47,7 @@ export function vnDayRange(dayKey) {
 export function vnYear(date) {
   return parts(date).y;
 }
+
+export function vnHour(date) {
+  return parts(date).h;
+}

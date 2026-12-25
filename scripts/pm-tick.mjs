@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Một lệnh duy nhất của PM trực mỗi nhịp 1 giờ (phút 15) (D-031, D-032):
+// Một nhịp 1 giờ (phút 15) của PM trực (D-031, D-032); PM trực gọi qua pm-run.mjs:
 //   node scripts/pm-tick.mjs
 // quét → test (≤ 4 PR) → merge → nhắc hạn (mỗi giờ) → tổng kết (khi qua 00:00, một lần/ngày) → JSON
 //   {ok, report, po_lines, pm_chat_lines[], session_messages[], sessions_to_open[], archive[], merged[], tested[]}
