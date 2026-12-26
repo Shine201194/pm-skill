@@ -1,10 +1,10 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { PM_TRUC_MAX_TOKENS, runPm } from '../scripts/pm-run.mjs';
+import { GIT_TIMEOUT_MS, PM_TRUC_MAX_TOKENS, makeExec, runPm } from '../scripts/pm-run.mjs';
 
 const HOURLY = new Date('2026-12-25T09:15:00Z'); // 16:15 giờ VN, chia hết cho 4
 const FIXED = { pmTruc: { session: 'session_01FAKETRUC' }, pmChat: { session: 'session_01FAKECHAT' }, khoiTao: { session: 'session_01FAKEKHOITAO' }, pendingArchive: [] };
@@ -17,16 +17,22 @@ const json = (o, code = 0) => ({ code, stdout: `${JSON.stringify(o)}\n`, stderr:
 /** exec giả: ghi lại thứ tự lệnh; `over` trả kết quả riêng cho lệnh khớp (gọi lại nhiều lần thì lấy lần lượt). */
 function world(over = {}) {
   const calls = [];
-  const exec = async (cmd, args) => {
+  const timeouts = {};
+  const exec = async (cmd, args, { timeoutMs } = {}) => {
     const line = [cmd === process.execPath ? 'node' : cmd, ...args].join(' ');
     calls.push(line);
-    for (const [part, res] of Object.entries(over)) if (line.includes(part)) return Array.isArray(res) ? (res.length > 1 ? res.shift() : res[0]) : res;
+    timeouts[line] = timeoutMs;
+    for (const [part, res] of Object.entries(over)) {
+      if (!line.includes(part)) continue;
+      if (typeof res === 'function') return res();
+      return Array.isArray(res) ? (res.length > 1 ? res.shift() : res[0]) : res;
+    }
     if (line.includes('pm-tick.mjs')) return json(TICK);
     if (line.includes('pm-registry.mjs show')) return json({ ok: true, registry: { fixed: FIXED, rows: [], history: [] } });
     return { code: 0, stdout: '', stderr: '' };
   };
-  const run = (now = HOURLY) => runPm({ now, exec, pmRoot: '/w/pm-skill/', gameDir: '/w/happy-farm/', saveLog: () => '/tmp/pm-run.log', sleep: async () => {} });
-  return { calls, run };
+  const run = (now = HOURLY, more = {}) => runPm({ now, exec, pmRoot: '/w/pm-skill/', gameDir: '/w/happy-farm/', saveLog: () => '/tmp/pm-run.log', sleep: async () => {}, ...more });
+  return { calls, timeouts, run };
 }
 
 describe('pm-run: thứ tự', () => {
@@ -52,6 +58,64 @@ describe('pm-run: thứ tự', () => {
     expect(r).toMatchObject({ ok: false, pm_chat_session: 'session_01FAKECHAT' });
     expect(r.error).toMatch(/happy-farm.*fast-forward/);
     expect(w.calls.some((c) => c.includes('pm-tick'))).toBe(false);
+  });
+});
+
+describe('pm-run: nhịp bị dừng (SIGTERM/SIGINT)', () => {
+  const killed = { code: 'SIGTERM', stdout: '', stderr: '' };
+  it('dừng lúc git pull: không pull lại, không chạy lệnh nào nữa, ok:false', async () => {
+    const stop = new AbortController();
+    const w = world({ 'pm-skill/ pull': () => { stop.abort('SIGTERM'); return killed; } });
+    const r = await w.run(HOURLY, { stop: stop.signal });
+    expect(w.calls).toEqual(['git -C /w/pm-skill/ checkout -q main', 'git -C /w/pm-skill/ pull -q --ff-only']);
+    expect(r).toEqual({ ok: false, error: 'nhịp bị dừng (SIGTERM) khi git pull ở /w/pm-skill/', log: '/tmp/pm-run.log' });
+  });
+  it('dừng lúc đang chờ để pull lại: không pull lại', async () => {
+    const stop = new AbortController();
+    const w = world({ 'pm-skill/ pull': { code: 1, stdout: '', stderr: 'timeout' } });
+    const r = await w.run(HOURLY, { stop: stop.signal, sleep: async () => stop.abort('SIGINT') });
+    expect(w.calls.filter((c) => c.includes('pull'))).toHaveLength(1);
+    expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/nhịp bị dừng \(SIGINT\)/) });
+  });
+  it('dừng đúng lúc git vừa xong: vẫn không chạy pm-tick', async () => {
+    const stop = new AbortController();
+    const w = world({ 'happy-farm/ pull': () => { stop.abort('SIGTERM'); return { code: 0, stdout: '', stderr: '' }; } });
+    const r = await w.run(HOURLY, { stop: stop.signal });
+    expect(w.calls.at(-1)).toBe('git -C /w/happy-farm/ pull -q --ff-only');
+    expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/nhịp bị dừng \(SIGTERM\)/) });
+  });
+  it('dừng sau khi pm-tick đã xong: giữ kết quả nhịp (việc đã làm rồi), không đọc sổ nữa', async () => {
+    const stop = new AbortController();
+    const w = world({ 'pm-tick.mjs': () => { stop.abort('SIGTERM'); return json({ ...TICK, merged: [3] }); } });
+    const r = await w.run(HOURLY, { stop: stop.signal });
+    expect(w.calls.at(-1)).toBe('node /w/pm-skill/scripts/pm-tick.mjs');
+    expect(r).toMatchObject({ ok: true, merged: [3], report: expect.stringMatching(/đọc sổ #47: .*nhịp bị dừng \(SIGTERM\)/) });
+  });
+});
+
+describe('pm-run: lệnh treo', () => {
+  it('mỗi lệnh git có giới hạn thời gian; pm-tick thì không (nhịp có thể kéo 50 phút)', async () => {
+    const w = world();
+    await w.run();
+    expect(GIT_TIMEOUT_MS).toBeGreaterThan(0);
+    for (const [line, ms] of Object.entries(w.timeouts)) expect([line, ms]).toEqual([line, line.startsWith('git') ? GIT_TIMEOUT_MS : undefined]);
+  });
+  it('quá giờ: dừng cả cây tiến trình (git để lại git-remote-https giữ ống đầu ra), báo rõ', async () => {
+    const start = Date.now();
+    const r = await makeExec()('sh', ['-c', 'echo đang kéo >&2; sleep 30; echo xong'], { timeoutMs: 200 });
+    expect(Date.now() - start).toBeLessThan(5000);
+    expect(r.code).not.toBe(0);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toMatch(/đang kéo\n.*quá 0,2 giây/);
+  });
+  it('lệnh lờ SIGTERM: dừng hẳn bằng SIGKILL sau thời gian chờ', async () => {
+    const start = Date.now();
+    const r = await makeExec({ killGraceMs: 200 })('sh', ['-c', "trap '' TERM; while :; do sleep 0.05; done"], { timeoutMs: 200 });
+    expect(Date.now() - start).toBeLessThan(5000);
+    expect(r.code).toBe('SIGKILL');
+  });
+  it('xong trong giới hạn: kết quả nguyên vẹn', async () => {
+    expect(await makeExec()('sh', ['-c', 'echo a; echo b >&2; exit 3'], { timeoutMs: 10_000 })).toEqual({ code: 3, stdout: 'a\n', stderr: 'b\n' });
   });
 });
 
@@ -105,6 +169,35 @@ describe('pm-run: lỗi', () => {
     expect(r).toMatchObject({ ok: true, merged: [3] });
     expect(r.report).toBe('A\nLỗi hệ thống: đọc sổ #47: HTTP 500');
     expect(r).not.toHaveProperty('check_context');
+  });
+});
+
+describe('pm-run: không ghi được log', () => {
+  const saveLog = () => { throw new Error('ENOSPC: hết đĩa'); };
+  it('vẫn giữ kết quả nhịp, thêm dòng lỗi vào report', async () => {
+    const r = await world({ 'pm-tick.mjs': json({ ...TICK, report: 'A', merged: [1] }) }).run(HOURLY, { saveLog });
+    expect(r).toMatchObject({ ok: true, merged: [1], report: 'A\nLỗi hệ thống: không ghi được log: ENOSPC: hết đĩa' });
+    expect(r.check_context).toHaveLength(3);
+    expect(r.log).toBeUndefined();
+  });
+  it('pm-tick cũng lỗi: lỗi của pm-tick không bị che', async () => {
+    const r = await world({ 'pm-tick.mjs': json({ ok: false, error: 'GitHub sập' }, 1) }).run(HOURLY, { saveLog });
+    expect(r).toMatchObject({ ok: false, error: 'GitHub sập (không ghi được log: ENOSPC: hết đĩa)', pm_chat_session: 'session_01FAKECHAT' });
+  });
+});
+
+describe('prompt PM trực khớp đầu ra của pm-run', () => {
+  const doc = readFileSync(new URL('../docs/PM.md', import.meta.url), 'utf8');
+  const prompt = doc.split('### Prompt PM trực')[1].split('```')[1];
+  const lineOf = (start) => prompt.split('\n').find((l) => l.startsWith(start));
+  it('thiếu pm_chat_session (đọc sổ lỗi): chạy lại pm-registry show, vẫn lỗi thì in cho PO', () => {
+    const line = lineOf('Đầu ra thiếu `pm_chat_session`');
+    expect(line).toContain('`node ../pm-skill/scripts/pm-registry.mjs show`');
+    expect(line).toContain('fixed.pmChat.session');
+    expect(line).toMatch(/in .*cho PO/);
+  });
+  it('check_context có session null: không gọi get_session (bỏ trống ID là đọc chính PM trực)', () => {
+    expect(lineOf('Với mỗi mục check_context')).toMatch(/`session` null.*KHÔNG gọi get_session/);
   });
 });
 
@@ -172,6 +265,37 @@ describe('pm-run: chạy thật với git', () => {
     const out = JSON.parse(r.stdout);
     rmSync(out.log);
     expect(out).toMatchObject({ ok: false, error: 'hỏng' });
+  });
+  it('TMPDIR hỏng: nhịp vẫn chạy, kết quả còn nguyên', () => {
+    const opts = repos("console.log(JSON.stringify({ ok: true, merged: [1] }))");
+    const r = spawnSync(process.execPath, cli, { ...opts, env: { ...opts.env, TMPDIR: join(dir, 'khong-co') } });
+    expect(r.status).toBe(0);
+    expect(JSON.parse(r.stdout)).toMatchObject({ ok: true, merged: [1], report: expect.stringMatching(/không ghi được log: ENOENT/) });
+  });
+  it.each([
+    ['đang git pull', 'sleep 30'],
+    ['đang chờ để pull lại', 'exit 1'],
+  ])('nhịp bị dừng lúc %s: thoát mã 1 ngay, không pull lại, không chạy pm-tick', async (_, firstPull) => {
+    const opts = repos("import fs from 'node:fs'; fs.writeFileSync('da-chay-tick', ''); console.log(JSON.stringify({ ok: true, merged: [1] }))");
+    const bin = join(dir, 'bin');
+    const pulls = join(dir, 'pulls');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *pull*) echo x >> '${pulls}'; [ "$(wc -l < '${pulls}')" -gt 1 ] || ${firstPull};; esac\n`);
+    chmodSync(join(bin, 'git'), 0o755);
+    const child = spawn(process.execPath, cli, { ...opts, env: { ...opts.env, PATH: `${bin}:${process.env.PATH}` } });
+    let stdout = '';
+    child.stdout.on('data', (d) => { stdout += d; });
+    while (!existsSync(pulls)) await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, 200));
+    const start = Date.now();
+    const code = await new Promise((r) => { child.on('close', r); child.kill('SIGTERM'); });
+    expect(code).toBe(1);
+    expect(Date.now() - start).toBeLessThan(1500);
+    const out = JSON.parse(stdout);
+    rmSync(out.log);
+    expect(out).toMatchObject({ ok: false, error: expect.stringMatching(/nhịp bị dừng \(SIGTERM\) khi git pull/) });
+    expect(readFileSync(pulls, 'utf8')).toBe('x\n');
+    expect(existsSync(join(opts.cwd, 'da-chay-tick'))).toBe(false);
   });
   it('nhịp bị dừng (hết giờ Bash): pm-tick dừng theo, không chạy mồ côi', async () => {
     const opts = repos("import fs from 'node:fs'; setInterval(() => fs.appendFileSync('nhip', '.'), 10)");
