@@ -10,22 +10,27 @@ const STAGES = [['new', 0, 60], ['remind', 120, 180], ['po', 240, 300]];
 const issueOf = (c) => Number(String(c.issue_url ?? '').split('/').pop());
 const start = (c) => String(c.body ?? '').trim();
 
-/** `comments`: bình luận Issue/PR toàn repo (bất kỳ thứ tự). Trả câu hỏi cần báo ở nhịp này, cũ trước. */
-export function pendingQuestions(comments, now = new Date()) {
+/** Mọi câu "Hỏi PM:" chưa có "Trả lời PM:" sau nó trên cùng Issue/PR, cũ trước. `comments`: bình luận toàn repo, bất kỳ thứ tự. */
+export function unansweredQuestions(comments) {
   const list = [...(comments ?? [])].sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
   const out = [];
   for (const q of list) {
     if (!ASK.test(start(q))) continue;
     const issue = issueOf(q);
     const t = new Date(q.created_at).getTime();
-    const answered = list.some((a) => issueOf(a) === issue && new Date(a.created_at).getTime() > t && ANSWER.test(start(a)));
-    if (answered) continue;
-    const ageMin = (now.getTime() - t) / 60000;
-    const stage = STAGES.find(([, lo, hi]) => ageMin >= lo && ageMin < hi)?.[0];
-    if (!stage) continue;
+    if (list.some((a) => issueOf(a) === issue && new Date(a.created_at).getTime() > t && ANSWER.test(start(a)))) continue;
     const firstLine = start(q).split('\n')[0];
     const text = firstLine.length > MAX_TEXT ? `${firstLine.slice(0, MAX_TEXT)}…` : firstLine;
-    out.push({ issue, stage, author: q.user?.login ?? '?', at: q.created_at, url: q.html_url, text });
+    out.push({ issue, author: q.user?.login ?? '?', at: q.created_at, url: q.html_url, text });
   }
   return out;
+}
+
+/** Câu hỏi cần báo ở nhịp này: như trên, chỉ giữ câu đang ở đúng một mốc báo. */
+export function pendingQuestions(comments, now = new Date()) {
+  const stageOf = (q) => {
+    const ageMin = (now.getTime() - new Date(q.at).getTime()) / 60000;
+    return STAGES.find(([, lo, hi]) => ageMin >= lo && ageMin < hi)?.[0];
+  };
+  return unansweredQuestions(comments).map((q) => ({ ...q, stage: stageOf(q) })).filter((q) => q.stage);
 }

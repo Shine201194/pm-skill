@@ -17,7 +17,7 @@ describe('rejectUnknownArgs', () => {
 });
 
 describe('CLI thật không chạy khi có tham số lạ', () => {
-  for (const [script, arg] of [['pm-tick', '--help'], ['pm-deadlines', '-h']]) {
+  for (const [script, arg] of [['pm-tick', '--help'], ['pm-deadlines', '-h'], ['pm-run', '--help'], ['pm-handover', '--help']]) {
     it(`${script} ${arg} thoát mã 1, không gọi GitHub`, () => {
       let code = 0; let out = '';
       try {
