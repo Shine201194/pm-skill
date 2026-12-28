@@ -9,10 +9,12 @@ export const MAX_TESTS_PER_TICK = 4; // PO 10/12: test nhiều PR hơn mỗi nh�
 /** Số lần tối đa nhắn "làm tiếp" vào một phiên kẹt trước khi báo PO (PO 09/12). */
 export const MAX_WAKES = 2;
 // Ngân sách test cả nhịp (05/12: bộ e2e 324 test mất 10–13 phút ở phiên PM trực, ngân sách 800 giây/PR bị cắt).
-// Nhịp 1 giờ (phút 15; PO 10/12), chạy nền với timeout 55 phút (Bash nền mặc định dừng ở 30 phút): tổng thời gian test ≤ 2700 giây (45 phút, chừa ~10 phút cho quét, merge, nhắc hạn); mỗi PR ≤ 1800 giây; còn < 1500 giây thì để nhịp sau (17/12: 431 test mất 16–20 phút; 18/12: ~490 test ~20 phút, PR thứ hai nhận 1282 giây cho Playwright thì bị cắt giữa chừng, phí cả lượt).
+// Nhịp 1 giờ (phút 15; PO 10/12), chạy nền với timeout 55 phút (Bash nền mặc định dừng ở 30 phút): tổng thời gian test ≤ 2700 giây (45 phút, chừa ~10 phút cho quét, merge, nhắc hạn).
 export const TICK_TEST_BUDGET_MS = 2_700_000;
-export const MAX_TEST_MS = 1_800_000; // 17/12: bộ e2e ~18–20 phút trong sandbox (431 test), 20 phút làm PR #303 hết giờ
-export const MIN_TEST_MS = 1_500_000;
+/** 28/12: cổng chạy cả bộ e2e v1.2 lẫn v1.3 (949 ca, đo 41 phút ở máy PM chat), nên một PR được dùng hết ngân sách nhịp. */
+export const MAX_TEST_MS = TICK_TEST_BUDGET_MS;
+/** Còn ít hơn thì để nhịp sau: chạy dở rồi bị cắt là phí cả lượt. */
+export const MIN_TEST_MS = 2_400_000;
 /** Lý do `wait` của cổng (gate.mjs) mà không script nào xử lý tiếp: PM chat phải làm tay. */
 const NEEDS_PM_CHAT = /PM (xem|kiểm) tay|PM xử lý trong phiên PM/;
 const MODEL_NAME = { opus: 'Opus', sonnet: 'Sonnet' };

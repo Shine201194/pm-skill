@@ -213,7 +213,7 @@ const GIT_SAFE = { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'core.fsmonitor', GI
 const CA_VARS = ['NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'CURL_CA_BUNDLE', 'REQUESTS_CA_BUNDLE'];
 
 /** Test PR #number trên (origin/main + PR). `repoDir` = bản clone đang chạy script. */
-// Ngân sách mặc định 1800 giây (17/12: bộ e2e 431 test mất 16–20 phút). pm-tick truyền ngân sách
+// Ngân sách mặc định 2700 giây (28/12: hai bộ e2e mất 41 phút). pm-tick truyền ngân sách
 // theo phần còn lại của nhịp (tick.mjs: TICK_TEST_BUDGET_MS) để cả nhịp (1 giờ, phút 15) dưới 55 phút.
 export async function runTest({ client, number, ...opts }) {
   const t = await runCombined({ client, numbers: [number], ...opts });
@@ -253,7 +253,7 @@ export function takeLock(file) {
   });
 }
 
-async function combined({ client, numbers, checkOnly = false, repoDir, cacheRoot = join(tmpdir(), 'pm-gate-deps'), run, budgetMs = 1_800_000, log = (m) => process.stderr.write(`pm-gate: ${m}\n`), env: parentEnv = process.env }) {
+async function combined({ client, numbers, checkOnly = false, repoDir, cacheRoot = join(tmpdir(), 'pm-gate-deps'), run, budgetMs = 2_700_000, log = (m) => process.stderr.write(`pm-gate: ${m}\n`), env: parentEnv = process.env }) {
   const label = numbers.map((n) => `#${n}`).join('+');
   const ref = (n) => `refs/pm-gate/pr-${n}`;
   const started = Date.now();
